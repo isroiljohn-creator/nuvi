@@ -56,14 +56,14 @@ const cnt=()=>({bugun:todo().length,vazifalar:S.hws.filter(h=>h.s==='new'||h.s==
 const views=()=>S.role?Object.values(ROLE[S.role].apps).flat():[];
 function render(keep){const y=scrollY,kx=$('.kan')?.scrollLeft||0;document.body.classList.toggle('in',S.view==='kirish');
  if(S.role){const R=ROLE[S.role],A=Object.keys(R.apps);if(!R.apps[S.app]?.includes(S.view))S.app=A.find(a=>R.apps[a].includes(S.view))||S.app||A[0];const c=cnt();
- $('#side').innerHTML=`<div class="brand">${word('currentColor')}${A.length>1?`<button data-a="apps" aria-expanded="false" aria-label="Mahsulot: ${S.app}">${S.app}${ic('down')}</button><div class="menu" id="menu" hidden>${A.map(a=>`<a href="#${R.apps[a][0]}" data-app="${a}"${a===S.app?' aria-current="true"':''}>${a}</a>`).join('')}</div>`:`<span>${S.app}</span>`}</div>
+ $('#side').innerHTML=`<div class="brand">${word('currentColor')}${A.length>1?`<button data-a="apps" aria-expanded="false" aria-label="Mahsulot: ${S.app}">${S.app}${ic('down')}</button><div class="pop" id="menu" popover="auto">${A.map(a=>`<a href="#${R.apps[a][0]}" data-app="${a}"${a===S.app?' aria-current="true"':''}>${a}${ic('check')}</a>`).join('')}</div>`:`<span>${S.app}</span>`}</div>
  <nav id="nav" aria-label="${S.app}">${R.apps[S.app].map(k=>`<a href="#${k}"${k===S.view?' aria-current="page"':''}>${ic(NAV[k][1])}${NAV[k][0]}${c[k]?`<i>${c[k]}</i>`:''}</a>`).join('')}</nav>
  <button class="prof" data-a="prof" aria-label="${R.who}, ${R.t}. Profil">${av(R.who)}<span>${R.who}<small>${R.t}</small></span></button>`}
  $('#main').innerHTML=(V[S.view+(S.sub?'-'+S.sub:'')]||V[S.view])();
  if($('.kan'))$('.kan').scrollLeft=kx;if(keep)scrollTo(0,y);document.querySelectorAll('.msgs').forEach(m=>m.scrollTop=m.scrollHeight)}
 const T=$('#toast');for(const d of document.querySelectorAll('dialog'))d.addEventListener('close',()=>document.body.append(T));
 let tt;function toast(t){setTimeout(()=>($('#modal[open]')||$('#drawer[open]')||document.body).append(T));T.innerHTML=`<div>${esc(t)}</div>`;clearTimeout(tt);tt=setTimeout(()=>T.innerHTML='',4500)}
-const modal=h=>{$('#modal').innerHTML=h;if(!$('#modal').open)$('#modal').showModal()};
+const modal=h=>{$('#modal').innerHTML=h+`<button class="mx" data-a="mclose" aria-label="Yopish">${ic('x')}</button>`;if(!$('#modal').open)$('#modal').showModal()};
 const opts=(o,v)=>Object.entries(o).map(([k,t])=>`<option value="${k}"${k===String(v)?' selected':''}>${t}</option>`).join('');
 const radio=(n,o,v,set)=>`<fieldset aria-label="${n}">${Object.entries(o).map(([k,t])=>`<label class="opt"><input type="radio" name="${n}" id="${n}-${k||'x'}" value="${k}" data-set="${set}"${k===String(v)?' checked':''}><span>${t}</span></label>`).join('')}</fieldset>`;
 V.kirish=()=>`<div class="gate">${PAT.nu(900,1100,undefined,undefined,.34)}<div><div class="wmk">${word('currentColor')}</div><h1>Kim boʻlib kirasiz?</h1><ul class="rows">${Object.entries(ROLE).map(([k,r])=>ln({a:'enter',v:k,i:av(r.who,'d'),t:r.t,s:r.d})).join('')}</ul><small>Bu tanlov faqat prototipda. Haqiqiy tizimda telefon raqami bilan kiriladi va har kim faqat oʻz sahifasini koʻradi. Maʼlumotlar namuna.</small></div></div>`;
