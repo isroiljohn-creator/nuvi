@@ -8,8 +8,8 @@ const open = async (phone, mobile) => {
   const x = await b.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 } }), p = await x.newPage(); p.setDefaultTimeout(5000);
   p.on('pageerror', e => errs.push(e.message)); await p.route(/fonts\.g/, r => r.abort());
   await p.goto(t.base); await p.fill('#lg-phone', phone); await p.click('form .btn.p'); await p.waitForSelector('#lg-code'); await p.fill('#lg-code', (await p.locator('main p').textContent()).match(/\d{6}/)[0]); await p.click('form .btn.p'); await p.waitForSelector('#nav');
-  p.nav = async h => { await p.evaluate(h => { location.hash = h; }, h); await p.waitForFunction(h => location.hash === '#' + h && !document.querySelector('#main .load, #main[data-busy]'), h); };
-  p.calm = re => p.waitForFunction(re => new RegExp(re).test(location.hash) && !document.querySelector('#main[data-busy]'), re);
+  p.nav = async h => { await p.evaluate(h => { location.hash = h; }, h); await p.waitForFunction(h => location.hash === '#' + h && S.view + (S.arg ? '/' + S.arg : '') === h && !document.querySelector('#main[data-busy]'), h); };
+  p.calm = re => p.waitForFunction(re => new RegExp(re).test(location.hash) && '#' + S.view + '/' + S.arg === location.hash && !document.querySelector('#main[data-busy]'), re);
   p.pick = async (id, text) => { await p.click(`#${id}-b`); await p.locator(`#${id}-l [role=option]`, { hasText: text }).first().click(); };
   p.toast = s => p.locator('#toast', { hasText: s }).waitFor();
   return p;
@@ -26,7 +26,7 @@ test('yoʻllar', { skip, concurrency: 3 }, async g => { await Promise.all([
   await s.fill('#pay-sum', '3000000'); assert.equal(await s.inputValue('#pay-sum'), '3 000 000'); await s.pick('pay-how', 'Karta'); await s.click('#modal .btn.p'); await s.locator('#drawer', { hasText: '6 / 6 dars ochiq' }).waitFor();
   const u = await open(tel, m); await u.locator('.cont a').click(); await u.locator('h1', { hasText: 'D00' }).waitFor(); await u.click('[data-a=fin]'); await u.click('#modal [data-a=quiz][data-v="1"]'); await u.locator('#modal h1', { hasText: '+10 ball' }).waitFor();
   await u.click('[data-a=nextl]'); await u.locator('main h1', { hasText: 'D01' }).waitFor(); await u.click('[data-a=aiopen]'); await u.fill('#ask', 'Savol ' + tel); await u.click('#drawer .btn.p'); await u.toast('kuratorga'); await u.click('#drawer [data-a=close]');
-  await u.click('[data-a=fin]'); await u.locator('main h1', { hasText: 'D10' }).waitFor(); await u.nav('vazifalar'); await u.locator('.ln').first().click(); await u.calm('vazifalar/'); await u.fill('#hw-text', 'Javobim ' + tel); await u.click('main .btn.p'); await u.toast('+50 ball');
+  await u.click('[data-a=fin]'); await u.locator('.fin h1', { hasText: 'Modul tugadi' }).waitFor(); await u.click('.fin .btn'); await u.locator('main h1', { hasText: 'D10' }).waitFor(); await u.nav('vazifalar'); await u.locator('.ln').first().click(); await u.calm('vazifalar/'); await u.fill('#hw-text', 'Javobim ' + tel); await u.click('main .btn.p'); await u.toast('+50 ball');
   const k = await open(m ? '900000014' : '900000004', m); await k.locator('.ln', { hasText: name }).click(); await k.calm('tekshiruv/'); await k.locator('.quote', { hasText: tel }).waitFor(); await k.click('button[value=fix]'); await k.toast('tuzatish'); await k.fill('#g-fb', 'Zoʻr'); await k.click('button[value=ok]'); await k.toast('Qabul qilindi');
   await k.nav('savollar'); await k.locator('.ln', { hasText: tel }).click(); await k.calm('savollar/'); await k.fill('#ans', 'Ha'); await k.click('main form .btn.p'); await k.toast('yuborildi');
   await u.nav('vazifalar'); await u.locator('.ln', { hasText: 'Qabul qilindi' }).waitFor(); await u.evaluate(() => { location.hash = 'sozlama'; }); await u.locator('.cont').waitFor(); assert.equal(await u.locator('[data-a=apps]').count(), 0);
@@ -42,4 +42,10 @@ g.test('asoschi: voronka, maydon, avtomatik xabar, dars, ruxsat', async () => {
   await p.nav('kurslar'); await p.locator('.btn', { hasText: 'Dars qoʻshish' }).first().click(); await p.fill('#ls-title', '<img src=x onerror=alert(1)>'); await p.click('form .btn.p'); await p.waitForSelector('#ls-file', { state: 'attached' }); await p.nav('kurslar'); assert.equal(await p.locator('main img').count(), 0); await p.locator('.ln', { hasText: 'Qoralama' }).waitFor();
   await p.nav('oquvchilar'); await p.locator('.tr').first().click(); await p.click('#ov-close'); await p.locator('#modal h2', { hasText: '0 / ' }).waitFor(); await p.context().close();
 })]); });
+test('harakat: kamaytirish yoqilsa hech narsa qimirlamaydi, oyna baribir ochilib-yopiladi', { skip }, async () => {
+  const x = await b.newContext({ reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } }), p = await x.newPage(); p.setDefaultTimeout(5000); await p.route(/fonts\.g/, r => r.abort());
+  await p.goto(t.base); await p.waitForSelector('#lg-phone'); assert.equal(await p.evaluate(() => document.getAnimations().length), 0);
+  await p.fill('#lg-phone', '900000001'); await p.click('form .btn.p'); await p.waitForSelector('#lg-code'); await p.fill('#lg-code', (await p.locator('main p').textContent()).match(/\d{6}/)[0]); await p.click('form .btn.p'); await p.waitForSelector('#nav');
+  await p.click('.prof'); assert.equal(await p.evaluate(() => document.getAnimations().length), 0); assert.ok(await p.locator('#modal h1').isVisible()); await p.click('.mx'); assert.equal(await p.locator('#modal').isVisible(), false); await x.close();
+});
 test('sahifada JavaScript xatosi yoʻq', { skip }, () => assert.deepEqual(errs, []));

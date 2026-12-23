@@ -51,13 +51,18 @@ const refreshMe=async()=>{ME=await get('/me');side()};
 let seq=0;
 /** Sahifani yuklab chizadi. keep: joyida yangilash. */
 async function load(keep){const n=++seq,v=V[S.view+(S.arg&&V[S.view+'/']?'/':'')]||V[S.view];
- const sk=keep?0:setTimeout(()=>{if(n===seq)$('#main').innerHTML='<div class="page load" role="status" aria-label="Yuklanmoqda"><i></i><i></i><i></i><i></i></div>'},150);if(!keep)$('#main').dataset.busy=1;
+ const sk=keep?0:setTimeout(()=>{if(n===seq)$('#main').innerHTML='<div class="page load" role="status" aria-label="Yuklanmoqda"><i></i><i></i><i></i><i></i></div>'},150);if(!keep){$('#main').dataset.busy=1;$('#main').classList.remove('enter')}
  try{const d=await v[0]();clearTimeout(sk);if(n!==seq)return;delete $('#main').dataset.busy;D=d;draw(keep)}catch(e){clearTimeout(sk);if(n===seq)delete $('#main').dataset.busy;if(n===seq&&ME.user)$('#main').innerHTML=page(empty(esc(e.message),`<button class="btn" data-a="reload">Qayta urinish</button>`))}}
-function draw(keep){const v=V[S.view+(S.arg&&V[S.view+'/']?'/':'')]||V[S.view],y=scrollY,kx=$('.kan')?.scrollLeft||0,h=$('#main').scrollTop;$('#main').innerHTML=v[1](D);if($('.kan'))$('.kan').scrollLeft=kx;scrollTo(0,keep?y:0);document.querySelectorAll('.msgs').forEach(m=>m.scrollTop=m.scrollHeight);if(S.focusQ&&$('#q')){S.focusQ=0;$('#q').focus()}}
+/** Doskada karta koʻchsa, eski joyidan yangisiga silliq boradi. */
+const spots=()=>new Map([...document.querySelectorAll('.card')].filter(e=>e.offsetParent).map(e=>[e.dataset.v,e.getBoundingClientRect()]));
+const glide=was=>{if(calm.matches||!was.size)return;for(const e of document.querySelectorAll('.card')){const r=e.offsetParent&&e.getBoundingClientRect();if(!r)continue;const o=was.get(e.dataset.v),kf=!o?[{opacity:0,transform:'translateY(16px)'},{opacity:1,transform:'none'}]:Math.abs(o.x-r.x)+Math.abs(o.y-r.y)>1?[{transform:`translate(${o.x-r.x}px,${o.y-r.y}px)`},{transform:'none'}]:0;if(kf)e.animate(kf,{duration:350,easing:'cubic-bezier(.16,1,.3,1)'})}};
+let et;function draw(keep){const was=keep?spots():new Map(),msgs=keep?document.querySelectorAll('#main .m').length:1e9;const M=$('#main');M.classList.toggle('enter',!keep);clearTimeout(et);if(!keep)et=setTimeout(()=>M.classList.remove('enter'),1800);const v=V[S.view+(S.arg&&V[S.view+'/']?'/':'')]||V[S.view],y=scrollY,kx=$('.kan')?.scrollLeft||0,h=$('#main').scrollTop;$('#main').innerHTML=v[1](D);if($('.kan'))$('.kan').scrollLeft=kx;scrollTo(0,keep?y:0);document.querySelectorAll('.msgs').forEach(m=>m.scrollTop=m.scrollHeight);glide(was);const ms=document.querySelectorAll('#main .m');if(ms.length>msgs)ms[ms.length-1].classList.add('new');if(!keep&&S.moved){S.moved=0;M.focus({preventScroll:true})}if(S.focusQ&&$('#q')){S.focusQ=0;$('#q').focus()}}
 const T=$('#toast');for(const d of document.querySelectorAll('dialog'))d.addEventListener('close',()=>document.body.append(T));
 // Xabar har doim eng ustki oynada tursin: oyna qayta chizilsa ham yoʻqolmaydi
 const liftToast=()=>($('#modal[open]')||$('#drawer[open]')||document.body).append(T);
-let tt,undo=null;function toast(t,back){undo=back||null;setTimeout(liftToast);T.innerHTML=`<div>${esc(t)}${back?'<button data-a="undo">Qaytarish</button>':''}</div>`;clearTimeout(tt);tt=setTimeout(()=>{T.innerHTML='';undo=null},back?8000:4500)}
+const calm=matchMedia('(prefers-reduced-motion: reduce)');
+const clearToast=()=>{const d=T.firstChild;if(!d)return;undo=null;if(calm.matches)return d.remove();d.classList.add('go');d.onanimationend=()=>d.remove()};
+let tt,undo=null;function toast(t,back,ok){undo=back||null;setTimeout(liftToast);T.innerHTML=`<div>${ok?doneMark():''}<span>${esc(t)}</span>${back?'<button data-a="undo">Qaytarish</button>':''}</div>`;clearTimeout(tt);tt=setTimeout(clearToast,back?8000:4500)}
 const modal=h=>{$('#modal').innerHTML=h+`<button class="mx" data-a="mclose" aria-label="Yopish">${ic('x')}</button>`;if(!$('#modal').open)$('#modal').showModal();liftToast()};
 const shut=()=>$('#modal').close();
 const go=h=>{if(location.hash==='#'+h)route();else location.hash=h};

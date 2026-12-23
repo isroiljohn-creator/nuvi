@@ -1,7 +1,9 @@
 // nuvi dropdown, izoh, fayl va maydon xatolari: brauzerniki oʻrniga
 {
 let uid=0;const phone=()=>innerWidth<=560;
-window.place=(b,p,end)=>{p.showPopover();if(phone()){p.style.cssText='';return}const r=b.getBoundingClientRect(),h=p.offsetHeight,w=Math.max(r.width,p.offsetWidth),up=r.bottom+8+h>innerHeight&&r.top>h+8;p.style.cssText=`min-width:${r.width}px;top:${up?r.top-h-8:r.bottom+8}px;left:${Math.max(8,Math.min(end?r.right-w:r.left,innerWidth-w-8))}px`};
+// Ochiq roʻyxat tugmasiga ergashadi: sahifa surilsa yoki karta choʻzilsa ham. Tugma koʻrinmay qolsa, yopiladi.
+const fit=(b,p)=>{if(phone()){p.style.cssText='';return}const r=b.getBoundingClientRect(),h=p.offsetHeight,w=Math.max(r.width,p.offsetWidth),up=r.bottom+8+h>innerHeight&&r.top>h+8;p.style.cssText=`min-width:${r.width}px;top:${up?r.top-h-8:r.bottom+8}px;left:${Math.max(8,Math.min(r.left,innerWidth-w-8))}px`};
+window.place=(b,p)=>{p.showPopover();fit(b,p);let last='';const follow=()=>{if(!p.matches(':popover-open'))return;const r=b.getBoundingClientRect(),k=[r.x,r.y,r.width,p.offsetHeight].join();if(!b.isConnected||r.bottom<0||r.top>innerHeight)return p.hidePopover();if(k!==last){last=k;fit(b,p)}requestAnimationFrame(follow)};requestAnimationFrame(follow)};
 function select(s){if(s._ui)return;s._ui=1;const id=s.id||'s'+uid++,lab=s.closest('label.f'),name=s.getAttribute('aria-label')||lab?.firstChild?.textContent.trim()||document.querySelector(`label[for="${id}"]`)?.textContent||'Tanlash';
  const f=document.querySelector(`label[for="${id}"]`);if(f)f.htmlFor=id+'-b';
  const w=document.createElement('span');w.className='sel';w.style.cssText=s.style.cssText;s.before(w);w.append(s);s.hidden=true;s.tabIndex=-1;
@@ -43,12 +45,11 @@ document.addEventListener('focusout',e=>{const t=e.target;if(t.type!=='tel')retu
 // xatolar
 const clear=t=>{if(t.getAttribute('aria-invalid')){t.removeAttribute('aria-invalid');t.removeAttribute('aria-describedby');document.getElementById(t.id+'-e')?.remove()}};
 window.valid=f=>{let bad;for(const t of f.querySelectorAll('[required],[data-sum]')){clear(t);const v=t.value.trim();let m='';if(!v)m='Toʻldiring';else if(t.type==='tel'&&digits(v).toString().length<9)m='Raqam toʻliq emas';else if(t.dataset.sum!=null&&(digits(v)<1000||digits(v)>+t.dataset.max))m=`1 000 dan ${spaced(t.dataset.max)} gacha`;
- if(m){t.setAttribute('aria-invalid','true');t.setAttribute('aria-describedby',t.id+'-e');t.insertAdjacentHTML('afterend',`<span class="err" id="${t.id}-e" role="alert">${m}</span>`);bad??=t}}bad?.focus();return !bad};
+ if(m){t.setAttribute('aria-invalid','true');t.setAttribute('aria-describedby',t.id+'-e');t.insertAdjacentHTML('afterend',`<span class="err" id="${t.id}-e" role="alert">${m}</span>`);bad??=t;const w=t.closest('.sel')||t;w.classList.remove('shake');void w.offsetWidth;w.classList.add('shake')}}bad?.focus();return !bad};
 // izohlar
 const tip=document.createElement('div');tip.id='tip';tip.popover='manual';tip.setAttribute('role','tooltip');document.body.append(tip);
 const show=t=>{tip.textContent=t.dataset.tip;tip.showPopover();const r=t.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;tip.style.left=Math.max(8,Math.min(r.left+r.width/2-w/2,innerWidth-w-8))+'px';tip.style.top=(r.top>h+12?r.top-h-8:r.bottom+8)+'px'},hide=()=>{if(tip.matches(':popover-open'))tip.hidePopover()};
 document.addEventListener('pointerover',e=>{const t=e.target.closest?.('[data-tip]');t&&e.pointerType!=='touch'?show(t):hide()});
 document.addEventListener('focusin',e=>{const t=e.target.closest('[data-tip]');t&&e.target.matches(':focus-visible')?show(t):hide()});
 for(const x of['pointerdown','keydown'])document.addEventListener(x,hide,true);addEventListener('scroll',hide,true);
-addEventListener('scroll',e=>{if(!phone()&&!e.target.closest?.('.pop'))document.querySelectorAll('.pop:popover-open').forEach(p=>p.hidePopover())},true);
 }

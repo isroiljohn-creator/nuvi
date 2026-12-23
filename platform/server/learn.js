@@ -29,7 +29,8 @@ export async function lessonFor(user, id) {
   return { ...l, module, n: i + 1, next: i + 1 < a.open ? all[i + 1].id : null, enrollment_id: e.id };
 }
 export async function lessonView(user, id) {
-  const l = await lessonFor(user, id);
+  const l = await lessonFor(user, id), seen = new Set((await q('select lesson_id from progress where user_id=$1', [user.id])).map(r => r.lesson_id));
+  l.module.lessons.forEach(x => { x.done = seen.has(x.id); });
   return { id: l.id, n: l.n, title: l.title, minutes: l.minutes, notes: l.notes, module: l.module, task: !!l.task, video: l.video?.provider || null, next: l.next,
     quiz: l.quiz ? { q: l.quiz.q, options: l.quiz.options } : null, done: !!await one('select 1 from progress where user_id=$1 and lesson_id=$2', [user.id, id]),
     ai: await ai.aiOn(), wm: (await setting('protect')).wm ? `${user.name}, +${user.phone}` : null };

@@ -3,6 +3,10 @@ const B=["M10.50 109.00L10.50 594.00L183.63 594.00L183.63 254.48L156.35 109.00L1
 const SPARK="M1798.37 18.49C1801.90 57.16 1841.22 92.68 1884.04 95.86C1841.22 99.05 1801.90 134.56 1798.37 173.23C1794.85 134.56 1755.52 99.05 1712.71 95.86C1755.52 92.68 1794.85 57.16 1798.37 18.49Z";
 const pth=(d,f)=>`<path d="${d}" fill="${f}"/>`;
 const word=f=>`<svg viewBox="0 0 1895 615" role="img" aria-label="nuvi">${B.map(d=>pth(d,f)).join('')}${pth(SPARK,f)}</svg>`;
+// Harflari alohida koʻtariladigan logotip
+let wid=0;const wordIntro=f=>{const k='w'+wid++;return `<svg viewBox="0 0 1895 615" role="img" aria-label="nuvi"><defs><clipPath id="${k}"><rect x="-20" y="-400" width="1940" height="996"/></clipPath></defs><g clip-path="url(#${k})">${[[0,1],[2,3],[4,5],[6]].map((g,i)=>`<g class="lt" style="--d:${i}">${g.map(j=>pth(B[j],f)).join('')}${i===3?`<path class="spk" d="${SPARK}" fill="${f}"/>`:''}</g>`).join('')}</g></svg>`};
+const waiting=(t='')=>`<span class="tick" role="status"><svg viewBox="1700 10 200 590" aria-hidden="true">${pth(B[6],'currentColor')}<path class="spk" d="${SPARK}" fill="currentColor"/></svg>${t?`<span>${t}</span>`:''}</span>`;
+const doneMark=(x='')=>`<svg class="done ${x}" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#2EA8FF"/><path d="M9 16.500l4.500 4.500L23 11.500" fill="none" stroke="#121212" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const at=(x,y,s,cx,cy,b)=>`<g transform="translate(${x} ${y}) scale(${s}) translate(${-cx} ${-cy})">${b}</g>`;
 const NUP=f=>B.slice(0,4).map(d=>pth(d,f)).join('');
 const sym=(span,st)=>{const n=Math.ceil(span/2/st)+1;return Array.from({length:2*n+1},(_,i)=>i-n)};
@@ -11,9 +15,10 @@ const PAT={
  nu(w,h,a='#2EA8FF',b='#0057B8',s=.2){let o=`<rect width="${w}" height="${h}" fill="${b}"/>`;for(const r of sym(h,599*s))for(const c of sym(w,1198*s))o+=at(w/2+c*1198*s,h/2+r*599*s,s,549,351.5,NUP(a));return box(w,h,o)},
  kesim(w,h,a='#121212',b='#1F1F1F',s=.5){const k=Math.tan(20.36*Math.PI/180),q=[172,70,307,70];let o=`<rect width="${w}" height="${h}" fill="${a}"/>`,x=0,i=0;while(x<w/2+h*k+600*s){const z=q[i%4]*s;if(i%2===0)for(const d of[1,-1]){const X=w/2+d*x;o+=`<path d="M${X} ${h}h${d*z}L${X+d*(z+h*k)} 0h${-d*z}Z" fill="${b}"/>`}x+=z;i++}return box(w,h,o)},
  super(w,h,a='#F3F3F1',b='#1B1B1B'){const s=Math.max(w/1078*1.3,h/509*.8);return box(w,h,`<rect width="${w}" height="${h}" fill="${a}"/>`+at(w/2,h/2,s,549,351.5,NUP(b)))},
- peak(w,h,vals,a='#3A3A3A',hi='#2EA8FF',top=-1){const c=w/vals.length,s=c/290;let o='';vals.forEach((v,i)=>{const x=i*c+c/2,on=i===top,room=h-150*s,y=h-Math.max(v*room,0),f=on?hi:a;
+ // Ustunlar markazdan (yoki eng balandidan) ikki yonga ketma-ket koʻtariladi
+ peak(w,h,vals,a='#3A3A3A',hi='#2EA8FF',top=-1){const c=w/vals.length,s=c/290,m=top<0?(vals.length-1)/2:top;let o='';vals.forEach((v,i)=>{const x=i*c+c/2,on=i===top,y=h-Math.max(v*(h-150*s),0),f=on?hi:a,d=Math.round(Math.abs(i-m));
   if(v<=.02){o+=`<rect x="${x-86*s}" y="${h-4}" width="${172*s}" height="4" fill="${a}"/>`;return}
-  o+=at(x,y,s,1798.37,123,pth(B[6],f)+(on?pth(SPARK,f):''))+(h-y>470*s?`<rect x="${x-85.6*s}" y="${y+465*s}" width="${171.2*s}" height="${h}" fill="${f}"/>`:'')});return `<svg class="week" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMax meet" aria-hidden="true" style="overflow:hidden">${o}</svg>`}
+  o+=`<g class="pk" style="--d:${d}">${at(x,y,s,1798.37,123,pth(B[6],f))}${h-y>470*s?`<rect x="${x-85.6*s}" y="${y+465*s}" width="${171.2*s}" height="${h}" fill="${f}"/>`:''}</g>${on?at(x,y,s,1798.37,123,`<path class="spk" d="${SPARK}" fill="${f}"/>`):''}`});return `<svg class="week" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMax meet" aria-hidden="true" style="overflow:hidden">${o}</svg>`}
 };
 const COVER={cf:()=>PAT.nu(600,220,undefined,undefined,.13),claude:()=>PAT.kesim(600,220,'#121212','#2A2A2A',.4),ai:()=>PAT.super(600,220)};
 const badge=on=>`<svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="${on?'#0057B8':'#8A8A86'}"/>${at(50,52,.115,1798.37,306,pth(B[6],'#fff')+pth(SPARK,on?'#2EA8FF':'#fff'))}</svg>`;
