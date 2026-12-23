@@ -1,0 +1,59 @@
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const som=n=>String(n).replace(/\B(?=(\d{3})+$)/g,' ')+' soʻm';
+const mln=n=>n>=1e6?(n/1e6).toFixed(1).replace('.0','').replace('.',',')+' mln':String(n).replace(/\B(?=(\d{3})+$)/g,' ');
+const ini=n=>String(n).trim().split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase();
+const av=(n,d)=>`<span class="av ${d||''}" aria-hidden="true">${esc(ini(n))}</span>`;
+const tel=p=>p?p.replace(/^998(\d\d)(\d{3})(\d\d)(\d\d)$/,'+998 $1 $2 $3 $4').replace(/^(\d{11,})$/,'+$1'):'';
+const SRC={ig:['Instagram','ig'],tg:['Telegram','tg'],web:['Sayt','web'],tel:['Telefon','phone'],email:['Email','mail'],api:['API','plug'],manual:['Qoʻlda','users']};
+// Toshkent vaqti
+const TZ={timeZone:'Asia/Tashkent'},ymd=d=>new Date(+new Date(d)+18e6).toISOString().slice(0,10),hm=d=>new Date(d).toLocaleTimeString('ru-RU',{...TZ,hour:'2-digit',minute:'2-digit'});
+const when=d=>{if(!d)return'';const n=dayName(ymd(d));return n==='Bugun'?hm(d):`${n} ${hm(d)}`};
+const day=d=>d?dayName(ymd(d)):'Hali kirmagan';
+const ago=d=>{const m=Math.floor((Date.now()-new Date(d))/6e4);return m<1?'hozir':m<60?m+' daq':m<1440?Math.floor(m/60)+' soat':Math.floor(m/1440)+' kun'};
+
+let ME=null,D=null,S={app:'',view:'',arg:'',open:0,chat:0,q:'',fm:'',pipe:0,tag:'',company:'',cur:0,callf:'all'};
+const NAV={bugun:['Bugun','day'],lidlar:['Lidlar','board'],suhbatlar:['Suhbatlar','chat'],qongiroqlar:['Qoʻngʻiroqlar','phone'],kompaniyalar:['Kompaniyalar','home'],tolovlar:['Toʻlovlar','pay'],hisobot:['Hisobot','chart'],darslar:['Darslar','play'],vazifalar:['Vazifalar','task'],reyting:['Reyting','cup'],tekshiruv:['Tekshiruv','task'],savollar:['Savollar','chat'],oquvchilar:['Oʻquvchilar','users'],kurslar:['Kurslar','book'],umumiy:['Umumiy','chart'],jamoa:['Jamoa','users'],sozlama:['Sozlamalar','gear']};
+const co=()=>ME?.companies?['kompaniyalar']:[];
+const ROLES={
+ seller:['Sotuvchi',()=>({CRM:['bugun','lidlar','suhbatlar','qongiroqlar',...co()]})],
+ student:['Oʻquvchi',()=>({Academy:['darslar','vazifalar','reyting']})],
+ curator:['Kurator',()=>({Academy:['tekshiruv','savollar','oquvchilar']})],
+ founder:['Asoschi',()=>({Boshqaruv:['umumiy','jamoa','sozlama'],CRM:['lidlar','suhbatlar','qongiroqlar','tolovlar','hisobot',...co()],Academy:['oquvchilar','kurslar','tekshiruv','savollar']})]};
+const apps=()=>ROLES[ME.user.role][1]();
+
+class ApiError extends Error{constructor(m,s,d){super(m);this.s=s;this.d=d}}
+async function api(method,path,body){let r;try{r=await fetch('/api'+path,{method,headers:{'x-nuvi':'1',...(body instanceof FormData?{}:{'content-type':'application/json'})},body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)})}catch{throw new ApiError('Internet yoʻq. Ulanishni tekshiring.',0)}
+ const d=await r.json().catch(()=>({}));if(r.status===401&&ME?.user){ME={user:null};location.hash='';route()}if(!r.ok)throw new ApiError(d.error||'Tizim xatosi. Qayta urining.',r.status,d);return d}
+const get=p=>api('GET',p),post=(p,b={})=>api('POST',p,b),patch=(p,b)=>api('PATCH',p,b),put=(p,b={})=>api('PUT',p,b),del=p=>api('DELETE',p);
+
+const V={};// view → [yuklash, chizish]
+const head=(t,r='')=>`<div class="head"><h1>${t}</h1>${r}</div>`;
+const page=(h,w='')=>`<div class="page ${w}">${h}</div>`;
+const split=(a,b,c='')=>`<div class="split ${c}"><div>${a}</div><div>${b}</div></div>`;
+const back=(h,t)=>`<a class="back" href="#${h}">${ic('back')}${t}</a>`;
+const empty=(t,b='')=>`<div class="now"><p class="dim">${t}</p>${b}</div>`;
+const ln=o=>`<li><${o.h?'a href="#'+o.h+'"':'button data-a="'+o.a+'" data-v="'+esc(o.v)+'"'} class="ln"${o.cur?' aria-current="true"':''}>${o.i||'<span></span>'}<span><b>${o.t}</b>${o.s?`<small>${o.s}</small>`:''}</span>${o.e?`<span class="end ${o.k||''}">${o.e}</span>`:''}${ic('next')}</${o.h?'a':'button'}></li>`;
+const opts=(o,v)=>(Array.isArray(o)?o:Object.entries(o)).map(([k,t])=>`<option value="${esc(k)}"${String(k)===String(v??'')?' selected':''}>${esc(t)}</option>`).join('');
+const radio=(n,o,v,a)=>`<fieldset aria-label="${n}">${Object.entries(o).map(([k,t])=>`<label class="opt"><input type="radio" name="${n}" id="${n}-${k||'x'}" value="${k}" data-c="${a}"${k===String(v)?' checked':''}><span>${t}</span></label>`).join('')}</fieldset>`;
+const foot=b=>`<button class="btn p w">${b}</button>`;
+const f=(l,h)=>`<label class="f">${l}${h}</label>`;
+function side(){if(!ME.user)return;const R=ROLES[ME.user.role],P=apps(),A=Object.keys(P);if(!P[S.app]?.includes(S.view))S.app=A.find(a=>P[a].includes(S.view))||A[0];
+ $('#side').innerHTML=`<div class="brand">${word('currentColor')}${A.length>1?`<button data-a="apps" aria-expanded="false" aria-label="Mahsulot: ${S.app}">${S.app}${ic('down')}</button><div class="pop" id="menu" popover="auto">${A.map(a=>`<a href="#${P[a][0]}" data-app="${a}"${a===S.app?' aria-current="true"':''}>${a}${ic('check')}</a>`).join('')}</div>`:`<span>${S.app}</span>`}</div>
+ <nav id="nav" aria-label="${S.app}">${P[S.app].map(k=>`<a href="#${k}"${k===S.view?' aria-current="page"':''}>${ic(NAV[k][1])}${NAV[k][0]}${ME[k]?`<i>${ME[k]}</i>`:''}</a>`).join('')}</nav>
+ <button class="prof" data-a="prof" aria-label="${esc(ME.user.name)}, ${R[0]}. Profil">${av(ME.user.name)}<span>${esc(ME.user.name)}<small>${R[0]}</small></span></button>`}
+const refreshMe=async()=>{ME=await get('/me');side()};
+let seq=0;
+/** Sahifani yuklab chizadi. keep: joyida yangilash. */
+async function load(keep){const n=++seq,v=V[S.view+(S.arg&&V[S.view+'/']?'/':'')]||V[S.view];
+ if(!keep)$('#main').innerHTML='<div class="load">Yuklanmoqda</div>';
+ try{const d=await v[0]();if(n!==seq)return;D=d;draw(keep)}catch(e){if(n===seq&&ME.user)$('#main').innerHTML=page(empty(esc(e.message),`<button class="btn" data-a="reload">Qayta urinish</button>`))}}
+function draw(keep){const v=V[S.view+(S.arg&&V[S.view+'/']?'/':'')]||V[S.view],y=scrollY,kx=$('.kan')?.scrollLeft||0,h=$('#main').scrollTop;$('#main').innerHTML=v[1](D);if($('.kan'))$('.kan').scrollLeft=kx;scrollTo(0,keep?y:0);document.querySelectorAll('.msgs').forEach(m=>m.scrollTop=m.scrollHeight)}
+const T=$('#toast');for(const d of document.querySelectorAll('dialog'))d.addEventListener('close',()=>document.body.append(T));
+// Xabar har doim eng ustki oynada tursin: oyna qayta chizilsa ham yoʻqolmaydi
+const liftToast=()=>($('#modal[open]')||$('#drawer[open]')||document.body).append(T);
+let tt;function toast(t){setTimeout(liftToast);T.innerHTML=`<div>${esc(t)}</div>`;clearTimeout(tt);tt=setTimeout(()=>T.innerHTML='',4500)}
+const modal=h=>{$('#modal').innerHTML=h+`<button class="mx" data-a="mclose" aria-label="Yopish">${ic('x')}</button>`;if(!$('#modal').open)$('#modal').showModal();liftToast()};
+const shut=()=>$('#modal').close();
+const go=h=>{if(location.hash==='#'+h)route();else location.hash=h};
+const val=id=>$('#'+id)?.value.trim()??'';

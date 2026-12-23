@@ -51,7 +51,8 @@ export async function leadThread(actor, id) {
   const msgs = await q('select id,channel,dir,body,created_at from messages where lead_id=$1 order by id desc limit 300', [id]);
   const calls = await q('select id,dir,missed,seconds,result,record_url is not null rec,created_at from calls where lead_id=$1 order by id desc limit 100', [id]);
   const log = [...msgs.map(m => ({ t: 'msg', ...m })), ...calls.map(c => ({ t: 'call', ...c }))].sort((a, b) => a.created_at - b.created_at);
-  return { lead, log, access: lead.enrollment_id ? await enrollmentAccess(lead.enrollment_id) : null };
+  const can = (await q(`select channel from lead_channels where lead_id=$1 and channel in ('tg','ig','email')`, [id])).length > 0;
+  return { lead, log, can, access: lead.enrollment_id ? await enrollmentAccess(lead.enrollment_id) : null };
 }
 const nextSeller = async () => (await one(`update users set last_assigned=now() where id=(select id from users where role='seller' and active order by last_assigned nulls first, id limit 1 for update skip locked) returning id`))?.id ?? null;
 export async function createLead(actor, { name, phone: p, email = null, course_id = null, source = 'manual', owner_id, pipeline_id }) {
@@ -170,6 +171,12 @@ const rank = l => l.waiting_since ? 0 : l.late ? 1 : 2;
 /** Toshkent vaqti (UTC+5, yozgi vaqt yoʻq) boʻyicha kun oxiri. */
 export const endOfDay = (now = Date.now()) => new Date((Math.floor((now + 18e6) / 864e5) + 1) * 864e5 - 18e6);
 
+/** Eslatma ish vaqtiga tushsin: 9:00–19:00 Toshkent, daqiqasi 30 ga karrali. */
+export function workTime(t) {
+  const d = new Date(Math.ceil(t / 18e5) * 18e5 + 18e6), h = d.getUTCHours();
+  if (h >= 19) { d.setUTCDate(d.getUTCDate() + 1); d.setUTCHours(10, 0, 0, 0); } else if (h < 9) d.setUTCHours(10, 0, 0, 0);
+  return new Date(d - 18e6);
+}
 /** Kanaldan kelgan xabar: kartani topadi yoki yaratadi. */
 export async function inbound({ channel, external_id, name, phone: ph, email = null, body, message_id = null, course_id = null }) {
   return tx(async () => {
@@ -204,7 +211,7 @@ export async function callResult(actor, id, { result, seconds = 0 }) {
     // Telefoniya yozib boʻlgan qoʻngʻiroqni ikkinchi marta yaratmaymiz
     const c = await one(`update calls set result=$2, user_id=$3 where id=(select id from calls where lead_id=$1 and dir='out' and result is null and created_at>now()-interval '30 minutes' order by id desc limit 1) returning id`, [id, r[0], actor.id]);
     if (!c) await q(`insert into calls(lead_id,dir,seconds,result,user_id) values($1,'out',$2,$3,$4)`, [id, Math.min(36000, Math.max(0, Math.round(seconds) || 0)), r[0], actor.id]);
-    const next = new Date(Date.now() + r[1] * 36e5);
+    const next = workTime(Date.now() + r[1] * 36e5);
     await q('update leads set next_at=$2, waiting_since=null where id=$1', [id, next]);
     if (result === 'interested') await advance(id);
     return { next_at: next };
@@ -250,7 +257,7 @@ export async function settle(enrollment_id, { amount, method, provider_id = null
     const full = amount === left;
     await q(`update enrollments set due_at=$2 where id=$1`, [enrollment_id, full ? null : new Date(Date.now() + 30 * 864e5)]);
     if (e.lead_id) {
-      await q('update leads set next_at=$2, waiting_since=null where id=$1', [e.lead_id, full ? null : new Date(Date.now() + 29 * 864e5)]);
+      await q('update leads set next_at=$2, waiting_since=null where id=$1', [e.lead_id, full ? null : workTime(Date.now() + 29 * 864e5)]);
       await toKind(e.lead_id, full ? 'won' : 'pay');
       await sys(e.lead_id, `${som(amount)} toʻlandi`);
       await emit('paid', e.lead_id);

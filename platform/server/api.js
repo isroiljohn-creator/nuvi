@@ -44,7 +44,7 @@ api.post('/logout', h(async (req, res) => { if (req.cookies[COOKIE]) await q('de
 api.get('/me', h(async req => {
   const u = await sessionUser(req); if (!u) return { user: null };
   const c = {};
-  if (['seller', 'founder'].includes(u.role)) { c.bugun = (await core.today(u)).length; c.schema = await core.schema(); }
+  if (['seller', 'founder'].includes(u.role)) { c.bugun = (await core.today(u)).length; c.schema = await core.schema(); c.companies = (await one('select count(*)::int n from companies')).n; c.ai = await ai.aiOn(); }
   if (['curator', 'founder'].includes(u.role)) { c.tekshiruv = (await learn.reviews()).length; c.savollar = (await learn.questions()).length; }
   if (u.role === 'student') c.vazifalar = (await learn.homework(u)).filter(x => !x.status || x.status === 'fix').length;
   return { user: { id: u.id, name: u.name, role: u.role, phone: u.phone }, ...c };

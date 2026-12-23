@@ -10,7 +10,9 @@
     "dev": "node --watch server/index.js",
     "seed": "node server/seed.js",
     "code": "node server/code.js",
-    "test": "node --test --test-concurrency=4 test/*.test.js"
+    "test": "node --test --test-concurrency=5 test/*.test.js",
+    "test:api": "node --test --test-concurrency=4 test/access.test.js test/crm.test.js test/hooks.test.js test/learn.test.js",
+    "test:ui": "node --test test/ui.test.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
