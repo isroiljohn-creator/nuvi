@@ -1,0 +1,5 @@
+(async()=>{const el=document.getElementById('c'),code=location.pathname.split('/').pop(),t=(n,c,x)=>{const e=document.createElement(n);if(c)e.className=c;e.textContent=x;return e};
+const r=await fetch('/api/certificate/'+encodeURIComponent(code)).catch(()=>null);if(!r?.ok){el.textContent='';el.append(t('p','',r?.status===404?'Bunday sertifikat yoʻq. Kodni tekshiring.':'Ochilmadi. Internetni tekshirib, qayta urining.'));return}
+const d=await r.json();let o='';const s=.12,pw=2195*s,ph=785*s;for(let i=-6;i<=6;i++)for(let j=-6;j<=6;j++)o+=at(700+j*pw+(Math.abs(i)%2?pw/2:0),495+i*ph,s,947.5,307.5,B.map(p=>pth(p,'#E2E2E0')).join('')+pth(SPARK,'#E2E2E0'));
+el.innerHTML=`<div class="sheet">${box(1400,990,'<rect width="1400" height="990" fill="#fff"/>'+o)}<div class="in">${word('#1B1B1B')}</div></div><button>Chop etish yoki PDF saqlash</button>`;
+el.querySelector('.in').append(t('h1','','Sertifikat'),t('div','nm',d.name),t('p','',`«${d.course}» kursini toʻliq tugatdi`),t('p','ft',`${new Date(d.issued_at).toLocaleDateString('ru-RU',{timeZone:'Asia/Tashkent'})}. Tekshirish: ${location.host}/sertifikat/${d.code}`));el.querySelector('button').onclick=()=>print()})();

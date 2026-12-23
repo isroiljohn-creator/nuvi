@@ -99,6 +99,15 @@ create table oauth_clients(id text primary key, data jsonb not null, created_at 
 create table oauth_grants(hash text primary key, kind text not null, client_id text not null, user_id int not null references users on delete cascade, data jsonb not null, expires_at timestamptz not null);
 with p as (insert into pipelines(name) values('Asosiy sotuv') returning id)
 insert into stages(pipeline_id,name,position,kind) select p.id,v.n,v.i,v.k from p, (values('Yangi',0,'open'),('Suhbatda',1,'open'),('Taklif',2,'open'),('Toʻlovda',3,'pay'),('Oʻquvchi',4,'won'),('Rad etdi',5,'lost')) v(n,i,k);
+`, `
+create table notifications(id bigserial primary key, user_id int not null references users on delete cascade, kind text not null, title text not null, body text not null default '', link text not null default '', key text, read_at timestamptz, tg_at timestamptz, created_at timestamptz not null default now(), unique(user_id,key));
+create index notifications_user on notifications(user_id,id desc);
+alter table users add tg_on boolean not null default true;
+alter table sessions add id serial, add agent text not null default '', add seen_at timestamptz not null default now();
+alter table leads add lost_reason text, add price bigint check(price>0);
+alter table calls add summary text, add tries int not null default 0;
+alter table integrations add last_error text, add error_at timestamptz;
+create table certificates(code text primary key, user_id int not null references users on delete cascade, course_id int not null references courses, name text not null, issued_at timestamptz not null default now(), unique(user_id,course_id));
 `];
 
 export async function migrate() {

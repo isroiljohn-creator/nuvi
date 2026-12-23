@@ -14,6 +14,7 @@ import { sessionUser } from './auth.js';
 import { sendToLead } from './hooks.js';
 import * as core from './core.js';
 import * as learn from './learn.js';
+import { notify, staff } from './bus.js';
 
 const id = z.number().int().positive();
 const T = (kind, title, description, input, run, summary) => ({ kind, title, description, input, run, summary });
@@ -60,6 +61,7 @@ function server(user) {
       if (level === 'ask') {
         const summary = t.summary ? await t.summary(args) : t.title;
         const a = await one('insert into approvals(tool,args,summary,via,user_id) values($1,$2,$3,$4,$5) returning id', [n, args, summary, user.via, user.id]);
+        await notify(await staff('founder'), { kind: 'approval', title: `${user.via} ruxsat soʻrayapti`, body: summary, link: 'umumiy' });
         return out(`Ruxsat kutilmoqda (№${a.id}): ${summary}. Hali bajarilmadi. Tasdiqlash: ${base()}/#umumiy`);
       }
       const r = await t.run(args, user);

@@ -1,7 +1,7 @@
 import nodemailer from 'nodemailer';
 import { ImapFlow } from 'imapflow';
 import PostalMime from 'postal-mime';
-import { config } from './integrations.js';
+import { config, markOk, markBad } from './integrations.js';
 import { inbound } from './core.js';
 import { q, one } from './db.js';
 import { Err } from './util.js';
@@ -40,5 +40,6 @@ export async function pollMail() {
       if (m.uid <= uid) continue;
       await onMail(await PostalMime.parse(m.source), c.user); uid = m.uid; await save();
     } else await save();
-  } catch (e) { console.error('imap', e.message); } finally { await cl.logout().catch(() => {}); busy = false; }
+    await markOk('email');
+  } catch (e) { console.error('imap', e.message); await markBad('email', e).catch(() => {}); } finally { await cl.logout().catch(() => {}); busy = false; }
 }

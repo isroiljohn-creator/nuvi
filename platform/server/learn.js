@@ -3,7 +3,8 @@ import { q, one, tx } from './db.js';
 import { Err, need, hash, token, str, phone } from './util.js';
 import { courseLessons, enrollmentAccess, myEnrollments, setting, audit } from './core.js';
 import * as ai from './ai.js';
-import { config, http, telegram } from './integrations.js';
+import { notify, staff } from './bus.js';
+import { config, http } from './integrations.js';
 
 export const UPLOADS = path.resolve(process.env.UPLOAD_DIR || 'uploads');
 const award = (u, key, amount) => q('insert into points(user_id,key,amount) values($1,$2,$3) on conflict do nothing returning amount', [u, key, amount]);
@@ -17,7 +18,7 @@ export async function home(user, enrollment_id) {
   const mods = [];
   lessons.forEach((l, i) => { (mods[l.module] ??= { title: l.module_title, lessons: [] }).lessons.push({ id: l.id, n: i + 1, title: l.title, minutes: l.minutes, done: done.has(l.id), open: i < a.open }); });
   const flat = mods.flatMap(m => m.lessons);
-  return { courses: all.map(x => ({ id: x.id, title: x.course })), id: e.id, title: e.course, left: Math.max(0, e.price - e.paid), access: a, modules: mods, next: flat.find(l => !l.done) || null, done: flat.filter(l => l.done).length, total: flat.length, pay: { payme: !!(await config('payme')), click: !!(await config('click')) } };
+  return { courses: all.map(x => ({ id: x.id, title: x.course })), id: e.id, title: e.course, left: Math.max(0, e.price - e.paid), access: a, modules: mods, next: flat.find(l => !l.done) || null, certificate: (await one('select code from certificates where user_id=$1 and course_id=$2', [user.id, e.course_id]))?.code || null, done: flat.filter(l => l.done).length, total: flat.length, pay: { payme: !!(await config('payme')), click: !!(await config('click')) } };
 }
 /** Dars faqat toʻlovi yetgan oʻquvchiga ochiladi. Hamma dars yoʻllari shu yerdan oʻtadi. */
 export async function lessonFor(user, id) {
@@ -61,7 +62,7 @@ export async function finish(user, id) {
   const l = await lessonFor(user, id);
   await q('insert into progress(user_id,lesson_id) values($1,$2) on conflict do nothing', [user.id, id]);
   const g = await award(user.id, 'lesson:' + id, 20);
-  return { points: g[0]?.amount || 0, next: l.next };
+  return { points: g[0]?.amount || 0, next: l.next, certificate: await certificate(user, l.course_id) };
 }
 export async function quiz(user, id, choice) {
   const l = await lessonFor(user, id), z = need(l.quiz, 'Savol yoʻq', 404), ok = choice === z.answer;
@@ -83,6 +84,7 @@ export async function submit(user, id, answer) {
   const s = await one(`insert into submissions(lesson_id,user_id,answer) values($1,$2,$3) on conflict(user_id,lesson_id) do update set answer=$3,status='wait',ai_score=null,ai_feedback=null,feedback=null,created_at=now() where submissions.status='fix' returning id`, [id, user.id, answer]);
   need(s, 'Bu vazifa allaqachon topshirilgan');
   const g = await award(user.id, 'hw:' + id, 50);
+  await notify(await staff('curator'), { kind: 'review', title: `Yangi vazifa: ${user.name}`, body: l.title, link: 'tekshiruv/' + s.id });
   if (await ai.aiOn()) ai.review({ lesson: l, answer }).then(r => q(`update submissions set ai_score=$2, ai_feedback=$3 where id=$1 and answer=$4`, [s.id, Math.min(100, Math.max(0, r.score)), r.feedback, answer])).catch(e => console.error('review', e.message));
   return { points: g[0]?.amount || 0 };
 }
@@ -112,7 +114,7 @@ export async function tutorHistory(user, id) {
   const qs = await q('select body,answer,created_at,answered_at from questions where user_id=$1 and lesson_id=$2 order by id', [user.id, id]);
   return [...m.map(x => ({ me: x.role === 'user', body: x.body, at: x.created_at })), ...qs.flatMap(x => [{ me: true, body: 'Kuratorga: ' + x.body, at: x.created_at }, ...(x.answer ? [{ body: 'Kurator: ' + x.answer, at: x.answered_at }] : [])])].sort((a, b) => a.at - b.at);
 }
-export async function askCurator(user, id, body) { await lessonFor(user, id); await q('insert into questions(user_id,lesson_id,body) values($1,$2,$3)', [user.id, id, need(str(body, 2000), 'Savol yozing')]); }
+export async function askCurator(user, id, body) { await lessonFor(user, id); const r = await one('insert into questions(user_id,lesson_id,body) values($1,$2,$3) returning id', [user.id, id, need(str(body, 2000), 'Savol yozing')]); await notify(await staff('curator'), { kind: 'question', title: `Savol: ${user.name}`, body: str(body), link: 'savollar/' + r.id }); }
 
 /* ---------- Kurator ---------- */
 export const reviews = () => q(`select s.id,u.name,l.title from submissions s join users u on u.id=s.user_id join lessons l on l.id=s.lesson_id where s.status='wait' order by s.created_at`);
@@ -121,21 +123,29 @@ export async function grade(actor, id, { status, feedback }) {
   if (!['ok', 'fix'].includes(status)) throw new Err('Holat notoʻgʻri');
   if (status === 'fix') need(str(feedback), 'Nimani tuzatish kerakligini yozing');
   const s = need(await one(`update submissions set status=$2,feedback=$3,reviewed_by=$4 where id=$1 and status='wait' returning user_id,lesson_id`, [id, status, str(feedback), actor.id]), 'Allaqachon tekshirilgan', 404);
-  await audit(actor, 'vazifa', `#${id} ${status}`);
-  const t = await one('select title from lessons where id=$1', [s.lesson_id]);
-  await notify(s.user_id, status === 'ok' ? `«${t.title}» vazifangiz qabul qilindi.` : `«${t.title}» vazifasini qayta ishlang: ${str(feedback)}`);
+  const t = await one('select l.title,u.name from lessons l, users u where l.id=$1 and u.id=$2', [s.lesson_id, s.user_id]);
+  await audit(actor, 'vazifa', `${t.name}, «${t.title}»: ${status === 'ok' ? 'qabul qilindi' : 'qaytarildi'}`);
+  await notify(s.user_id, { kind: 'grade', title: status === 'ok' ? `«${t.title}» qabul qilindi` : `«${t.title}» qaytarildi`, body: str(feedback), link: 'vazifalar/' + s.lesson_id });
 }
 export const questions = () => q(`select x.id,x.body,x.created_at,u.name,l.title from questions x join users u on u.id=x.user_id left join lessons l on l.id=x.lesson_id where x.answer is null order by x.id`);
 export async function answer(actor, id, body) {
-  const x = need(await one('update questions set answer=$2,answered_by=$3,answered_at=now() where id=$1 and answer is null returning user_id', [id, need(str(body), 'Javob yozing'), actor.id]), 'Allaqachon javob berilgan', 404);
-  await notify(x.user_id, 'Kurator javobi: ' + str(body));
+  const x = need(await one('update questions set answer=$2,answered_by=$3,answered_at=now() where id=$1 and answer is null returning user_id,lesson_id', [id, need(str(body), 'Javob yozing'), actor.id]), 'Allaqachon javob berilgan', 404);
+  await notify(x.user_id, { kind: 'answer', title: 'Kurator javob berdi', body: str(body), link: x.lesson_id ? 'darslar/' + x.lesson_id : 'darslar' });
 }
-/** Telegram bogʻlangan boʻlsa xabar boradi, boʻlmasa false. */
-export async function notify(user_id, text) {
-  const c = await config('tg'), u = await one('select telegram_id from users where id=$1', [user_id]);
-  if (!c || !u?.telegram_id) return false;
-  return telegram(c.token, 'sendMessage', { chat_id: u.telegram_id, text }).then(() => true, () => false);
+export async function remind(user_id) {
+  const u = need(await one('select telegram_id,tg_on from users where id=$1', [user_id]), 'Topilmadi', 404);
+  await notify(user_id, { kind: 'remind', title: 'Darslaringiz sizni kutyapti', body: 'Bugun bittasini koʻring.', link: 'darslar' });
+  return { telegram: !!u.telegram_id && u.tg_on };
 }
+/** Hamma eʼlon qilingan dars koʻrilsa, sertifikat bir marta beriladi. */
+async function certificate(user, course_id) {
+  const left = await one(`select 1 from lessons l join modules m on m.id=l.module_id where m.course_id=$1 and l.published and not exists(select 1 from progress p where p.user_id=$2 and p.lesson_id=l.id) limit 1`, [course_id, user.id]);
+  if (left) return null;
+  const code = token(9).replace(/[-_]/g, 'x').slice(0, 10).toUpperCase();
+  await q('insert into certificates(code,user_id,course_id,name) values($1,$2,$3,$4) on conflict do nothing', [code, user.id, course_id, user.name]);
+  return (await one('select code from certificates where user_id=$1 and course_id=$2', [user.id, course_id])).code;
+}
+export const certificateView = code => one('select x.code,x.name,x.issued_at,c.title course from certificates x join courses c on c.id=x.course_id where x.code=$1', [String(code).toUpperCase()]);
 
 /* ---------- Kurs tahriri ---------- */
 export async function editor(course_id) {
@@ -170,6 +180,26 @@ export async function saveLesson(actor, p) {
   else { need(await one('select 1 from modules where id=$1', [p.module_id]), 'Modul topilmadi', 404); r = await one('insert into lessons(title,minutes,notes,task,quiz,published,module_id,position) values($1,$2,$3,$4,$5,$6,$7,(select coalesce(max(position),0)+1 from lessons where module_id=$7)) returning id', [...v, p.module_id]); }
   if (p.drm_id) await q('update lessons set video=$2 where id=$1', [r.id, { provider: 'drm', id: need(/^[\w-]{8,64}$/.test(p.drm_id) && p.drm_id, 'VdoCipher ID notoʻgʻri') }]);
   await audit(actor, 'dars', title); return r;
+}
+/** Oʻquvchi koʻrgan dars oʻchmaydi, yashiriladi: natijalar yoʻqolmasin. */
+export async function deleteLesson(actor, id) {
+  const l = need(await one('select title from lessons where id=$1', [id]), 'Dars topilmadi', 404);
+  const used = await one('select 1 from progress where lesson_id=$1 union select 1 from submissions where lesson_id=$1 limit 1', [id]);
+  await q(used ? 'update lessons set published=false where id=$1' : 'delete from lessons where id=$1', [id]);
+  await audit(actor, 'dars_ochirish', l.title); return { hidden: !!used };
+}
+export async function deleteModule(actor, id) {
+  if (await one('select 1 from lessons where module_id=$1 limit 1', [id])) throw new Err('Avval ichidagi darslarni oʻchiring');
+  const m = await one('delete from modules where id=$1 returning title', [id]); await audit(actor, 'modul_ochirish', m?.title || '');
+}
+/** dir: -1 yuqoriga, 1 pastga. table: lessons | modules */
+export async function move(kind, id, dir) {
+  const [t, g] = kind === 'module' ? ['modules', 'course_id'] : ['lessons', 'module_id'];
+  await tx(async () => {
+    const me = need(await one(`select * from ${t} where id=$1`, [id]), 'Topilmadi', 404), all = await q(`select id from ${t} where ${g}=$1 order by position,id for update`, [me[g]]), i = all.findIndex(x => x.id === id), j = i + (dir < 0 ? -1 : 1);
+    if (!all[j]) return; [all[i], all[j]] = [all[j], all[i]];
+    for (const [k, x] of all.entries()) await q(`update ${t} set position=$2 where id=$1`, [x.id, k]);
+  });
 }
 export const setVideo = async (id, file) => need(await one('update lessons set video=$2 where id=$1 returning id', [id, { provider: 'file', id: file }]), 'Dars topilmadi', 404);
 

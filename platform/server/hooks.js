@@ -4,9 +4,10 @@ import cors from './cors.js';
 import { rateLimit } from 'express-rate-limit';
 import { q, one, tx } from './db.js';
 import { Err, need, same, phone, str } from './util.js';
-import { config, telegram, http, base } from './integrations.js';
+import { config, telegram, http, base, markOk, markBad } from './integrations.js';
 import { inbound, setPhone, settle, refund, advance, createLead } from './core.js';
 import { sendMail } from './mail.js';
+import { notify, push } from './bus.js';
 import { sendCode } from './auth.js';
 
 export const hooks = Router();
@@ -75,7 +76,8 @@ export async function sendToLead(actor, lead, body) {
     if (ch.channel === 'tg') ext = `${ch.external_id}:${(await say(c, ch.external_id, body)).result.message_id}`;
     else if (ch.channel === 'email') ext = await sendMail(c, ch.external_id, body, lead);
     else ext = (await http(`${IG()}/me/messages`, { json: { recipient: { id: ch.external_id }, message: { text: body } }, headers: { authorization: 'Bearer ' + c.token } })).message_id;
-  } catch (e) { throw new Err(ch.channel === 'email' ? 'Email yuborilmadi. Pochta sozlamasini tekshiring.' : ch.channel === 'ig' ? 'Instagram xabarni qabul qilmadi. Mijoz 24 soatdan beri yozmagan boʻlishi mumkin.' : 'Telegram xabarni qabul qilmadi. Mijoz botni bloklagan boʻlishi mumkin.', 502); }
+    await markOk(ch.channel);
+  } catch (e) { await markBad(ch.channel, e); throw new Err(ch.channel === 'email' ? 'Email yuborilmadi. Pochta sozlamasini tekshiring.' : ch.channel === 'ig' ? 'Instagram xabarni qabul qilmadi. Mijoz 24 soatdan beri yozmagan boʻlishi mumkin.' : 'Telegram xabarni qabul qilmadi. Mijoz botni bloklagan boʻlishi mumkin.', 502); }
   await tx(async () => {
     await q(`insert into messages(lead_id,channel,dir,body,external_id,author_id) values($1,$2,'out',$3,$4,$5)`, [lead.id, ch.channel, body, ext, actor?.id ?? null]);
     if (!actor) return; // avtomatik xabar odamning javobini almashtirmaydi
@@ -83,6 +85,25 @@ export async function sendToLead(actor, lead, body) {
     await q(`update leads set waiting_since=null, next_at=case when next_at is null or next_at<now() then now()+interval '1 day' else next_at end where id=$1`, [lead.id]);
   });
 }
+
+/* ---------- Meta reklama formasi ---------- */
+hooks.get('/hooks/meta', async (req, res) => {
+  const c = await config('meta');
+  if (c && req.query['hub.mode'] === 'subscribe' && same(req.query['hub.verify_token'] || '', c.verify)) return res.type('text').send(String(req.query['hub.challenge'] ?? ''));
+  res.sendStatus(403);
+});
+hooks.post('/hooks/meta', raw, async (req, res) => {
+  const c = await config('meta'), sig = c && 'sha256=' + crypto.createHmac('sha256', c.app_secret).update(req.raw || '').digest('hex');
+  if (!c || !same(req.get('x-hub-signature-256') || '', sig)) return res.sendStatus(403);
+  for (const e of req.body.entry || []) for (const ch of e.changes || []) {
+    const id = String(ch.value?.leadgen_id || ''); if (ch.field !== 'leadgen' || !/^\d+$/.test(id)) continue;
+    const d = await http(`${process.env.META_API || 'https://graph.facebook.com/v21.0'}/${id}?access_token=${encodeURIComponent(c.token)}`).then(async d => { await markOk('meta'); return d; }, async e => { await markBad('meta', e); throw e; });
+    const f = Object.fromEntries((d.field_data || []).map(x => [x.name, x.values?.[0]])), ph = f.phone_number || f.phone;
+    let p = null; try { p = phone(ph); } catch {}
+    await inbound({ channel: 'meta', external_id: id, name: f.full_name || f.first_name || 'Reklama mijozi', phone: p, body: Object.entries(f).map(([k, v]) => `${k}: ${v}`).join('\n') || 'Reklama formasi', message_id: id });
+  }
+  res.sendStatus(200);
+});
 
 /* ---------- Sayt formasi ---------- */
 hooks.options('/api/public/lead', cors);
@@ -100,6 +121,11 @@ hooks.post('/hooks/pbx/:key', express.urlencoded({ extended: false }), express.j
   const c = await config('pbx');
   if (!c || !same(req.params.key, c.hook)) return res.sendStatus(403);
   const b = req.body || {}, ev = b.event || '';
+  if (/start/.test(ev) && /in/.test(b.direction || '')) { // kiruvchi qoʻngʻiroq: kartani ekranga chiqaramiz
+    let l; try { l = await one('select id,name,phone,owner_id from leads where phone=$1', [phone(b.caller)]); } catch {}
+    if (l?.owner_id) push(l.owner_id, 'call', { id: l.id, name: l.name, phone: l.phone });
+    return res.sendStatus(200);
+  }
   if (!/end|missed/.test(ev)) return res.sendStatus(200);
   const inb = /in/.test(b.direction || '') || ev === 'call_missed';
   let ph; try { ph = phone(inb ? b.caller : b.callee); } catch { return res.sendStatus(200); }
@@ -111,7 +137,7 @@ hooks.post('/hooks/pbx/:key', express.urlencoded({ extended: false }), express.j
     if (!l) l = await createLead(null, { name: '+' + ph, phone: ph, source: 'tel' });
     await q(`insert into calls(lead_id,dir,missed,seconds,record_url,provider_id) values($1,$2,$3,$4,$5,$6) on conflict(provider_id) do update set seconds=excluded.seconds, missed=excluded.missed, record_url=coalesce(excluded.record_url,calls.record_url)`,
       [l.id, inb ? 'in' : 'out', missed, secs, /^https:\/\//.test(b.download_url || '') ? b.download_url : null, b.uuid || null]);
-    if (missed) await q('update leads set waiting_since=coalesce(waiting_since,now()) where id=$1', [l.id]);
+    if (missed) { const w = await one('update leads set waiting_since=coalesce(waiting_since,now()) where id=$1 returning owner_id,name', [l.id]); await notify(w.owner_id, { kind: 'call', title: `Javobsiz qoʻngʻiroq: ${w.name}`, link: 'lead-' + l.id }); }
   });
   res.sendStatus(200);
 });
@@ -192,11 +218,14 @@ hooks.post('/hooks/click', express.urlencoded({ extended: false }), async (req, 
     out(0, 'Success', { merchant_confirm_id: t.id });
   });
 });
+export async function orderStatus(user_id, id) {
+  return need(await one('select o.status,o.amount from orders o join enrollments e on e.id=o.enrollment_id where o.id=$1 and e.user_id=$2', [id, user_id]), 'Topilmadi', 404);
+}
 export async function payLink(user_id, { enrollment_id, amount, provider }) {
   const e = need(await one(`select e.id, price-(select coalesce(sum(amount),0) from payments where enrollment_id=e.id and refunded_at is null) l from enrollments e where id=$1 and user_id=$2`, [enrollment_id, user_id]), 'Topilmadi', 404);
   if (!Number.isInteger(amount) || amount < 1000 || amount > e.l) throw new Err('Summa notoʻgʻri');
   const c = need(['payme', 'click'].includes(provider) && await config(provider), 'Bu toʻlov usuli ulanmagan');
   const o = await one('insert into orders(enrollment_id,amount) values($1,$2) returning id', [e.id, amount]);
-  if (provider === 'payme') return 'https://checkout.paycom.uz/' + Buffer.from(`m=${c.merchant};ac.order_id=${o.id};a=${amount * 100};c=${base()}`).toString('base64');
-  return 'https://my.click.uz/services/pay?' + new URLSearchParams({ service_id: c.service_id, merchant_id: c.merchant_id, amount, transaction_param: o.id, return_url: base() });
+  if (provider === 'payme') return 'https://checkout.paycom.uz/' + Buffer.from(`m=${c.merchant};ac.order_id=${o.id};a=${amount * 100};c=${base()}/?order=${o.id}`).toString('base64');
+  return 'https://my.click.uz/services/pay?' + new URLSearchParams({ service_id: c.service_id, merchant_id: c.merchant_id, amount, transaction_param: o.id, return_url: `${base()}/?order=${o.id}` });
 }

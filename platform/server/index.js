@@ -8,7 +8,7 @@ import { api } from './api.js';
 import { hooks } from './hooks.js';
 import { mcpRouter } from './mcp.js';
 import { role } from './auth.js';
-import { stream } from './learn.js';
+import { stream, certificateView } from './learn.js';
 import { tick } from './events.js';
 import { pollMail } from './mail.js';
 import cors from './cors.js';
@@ -27,10 +27,15 @@ export function createApp() {
   app.use(hooks);
   app.use(mcpRouter());
   app.get('/video/:token', role('student'), stream);
+  app.get('/api/certificate/:code', async (req, res) => { const c = await certificateView(req.params.code); c ? res.json(c) : res.status(404).json({ error: 'Bunday sertifikat yoʻq' }); });
+  app.get('/sertifikat/:code', (_q, res) => res.sendFile('certificate.html', { root: PUB }));
+  app.get('/maxfiylik', (_q, res) => res.sendFile('privacy.html', { root: PUB }));
   app.use('/api', api);
   app.use(express.static(PUB, { maxAge: 0 }));
   app.use((_q, res) => res.status(404).sendFile('index.html', { root: PUB }));
   app.use((e, req, res, _n) => {
+    if (e.code === 'LIMIT_FILE_SIZE') e = new Err('Video 2 GB dan katta. Kichikroq qilib yuklang.', 413);
+    if (e.type === 'entity.too.large') e = new Err('Maʼlumot juda katta', 413);
     const st = e.status || (e.code === '22P02' || e.code === '22003' || e.code === '23503' ? 400 : 500);
     if (st >= 500 && !(e instanceof Err)) console.error(req.method, req.path, e);
     if (res.headersSent) return res.destroy();
@@ -54,5 +59,5 @@ if (process.argv[1] === import.meta.filename) {
   const loop = (fn, ms) => { let on = false; const t = setInterval(async () => { if (on) return; on = true; await fn().catch(e => console.error(fn.name, e.message)); on = false; }, ms); t.unref(); };
   loop(tick, 15000); loop(pollMail, 60000);
   loop(async function clean() { await q('delete from sessions where expires_at<now()'); await q('delete from oauth_grants where expires_at<now()'); }, 36e5);
-  process.on('SIGTERM', () => srv.close(() => process.exit(0)));
+  process.on('SIGTERM', () => { srv.close(() => process.exit(0)); setTimeout(() => srv.closeAllConnections(), 5000).unref(); });
 }

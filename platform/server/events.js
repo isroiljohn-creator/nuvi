@@ -45,7 +45,7 @@ export async function tick(now = Date.now()) {
       (a.trigger='late' and exists(select 1 from enrollments e where e.lead_id=l.id and e.due_at<now()-interval '1 day' and e.price>(select coalesce(sum(amount),0) from payments p where p.enrollment_id=e.id and refunded_at is null)))
       or (a.trigger='silent' and l.waiting_since is null and (select dir='out' and created_at<now()-interval '1 day' and created_at>now()-interval '7 days' from messages m where m.lead_id=l.id and dir<>'sys' order by id desc limit 1))) on conflict do nothing`);
   let n = 0; while (n < 100 && await step(now)) n++;
-  await flush();
+  await flush(); await reminders(); await sendTelegram(); await summarize();
   return n;
 }
 async function step(now) {
@@ -96,4 +96,34 @@ async function flush() {
     await q('update webhooks set last_status=$2 where id=$1', [o.webhook_id, st]);
     if (st === 'ok' || o.tries >= 5) await q('delete from outbox where id=$1', [o.id]);
   }
+}
+
+/* ---------- Oʻquvchiga toʻlov eslatmasi, Telegram navbati, qoʻngʻiroq xulosasi ---------- */
+async function reminders() {
+  const { notify } = await import('./bus.js'), { som } = await import('./util.js');
+  for (const e of await q(`select * from (select e.id,e.user_id,e.due_at,c.title,e.price-(select coalesce(sum(amount),0) from payments p where p.enrollment_id=e.id and refunded_at is null) l from enrollments e join courses c on c.id=e.course_id where e.due_at<now()+interval '3 days' and e.due_at>now()-interval '30 days') x where l>0`)) {
+    const late = e.due_at < new Date(), k = `due${late ? 'late' : ''}${e.id}:${e.due_at.toISOString().slice(0, 10)}`;
+    await notify(e.user_id, { kind: 'due', title: late ? 'Toʻlov muddati oʻtdi' : 'Toʻlov muddati yaqin', body: `${e.title}: ${som(e.l)}`, link: 'darslar', key: k });
+  }
+}
+async function sendTelegram() {
+  const { config, telegram, base } = await import('./integrations.js'), c = await config('tg');
+  for (let i = 0; i < 30; i++) {
+    const n = await one(`update notifications n set tg_at=now() from users u where u.id=n.user_id and n.id=(select n.id from notifications n join users u on u.id=n.user_id where n.tg_at is null and n.read_at is null and n.created_at>now()-interval '6 hours' and u.telegram_id is not null and u.tg_on and u.active order by n.id limit 1 for update of n skip locked) returning n.*, u.telegram_id`);
+    if (!n || !c) return;
+    await telegram(c.token, 'sendMessage', { chat_id: n.telegram_id, text: [n.title, n.body, `${base()}/#${n.link.startsWith('lead-') ? 'lidlar/' + n.link.slice(5) : n.link}`].filter(Boolean).join('\n'), link_preview_options: { is_disabled: true } }).catch(e => console.error('tg note', e.message));
+  }
+}
+async function summarize() {
+  const { config, markOk, markBad } = await import('./integrations.js'), stt = await config('stt'), ai = await import('./ai.js');
+  if (!stt || !await ai.aiOn()) return;
+  const c = await one(`update calls set tries=tries+1 where id=(select id from calls where record_url is not null and summary is null and tries<3 and seconds>=10 and created_at>now()-interval '3 days' order by id limit 1 for update skip locked) returning *`);
+  if (!c) return;
+  try {
+    const f = new FormData(); f.append('model_id', 'scribe_v1'); f.append('cloud_storage_url', c.record_url);
+    const r = await fetch(`${process.env.STT_API || 'https://api.elevenlabs.io'}/v1/speech-to-text`, { method: 'POST', headers: { 'xi-api-key': stt.key }, body: f, signal: AbortSignal.timeout(120000) });
+    if (!r.ok) throw new Error('ElevenLabs HTTP ' + r.status);
+    const text = String((await r.json()).text || '').slice(0, 30000); await markOk('stt');
+    await q('update calls set summary=$2 where id=$1', [c.id, text ? (await ai.callSummary(text)).summary : 'Yozuvda gap topilmadi.']);
+  } catch (e) { console.error('summary', e.message); await markBad('stt', e); }
 }

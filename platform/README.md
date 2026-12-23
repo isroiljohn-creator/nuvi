@@ -33,6 +33,13 @@ Kirgach, Sozlamalar → Ulanishlar boʻlimidan Telegram botni ulang. Keyingi kod
 - `server/mcp.js`: Claude va ChatGPT uchun MCP (OAuth). Manzil: `PUBLIC_URL/mcp`.
 - `public/`: interfeys.
 
+## Oynalar va xatolar
+
+- Bildirishnoma: bazaga yoziladi, ochiq sahifaga darhol (`/api/events`), Telegram ulangan boʻlsa botga ham boradi.
+- `test/complete.test.js` har bir tugma, forma, havola va belgining ishlovchisi borligini tekshiradi. Yangi oyna qoʻshsangiz, u oʻzi qamrab oladi.
+- `test/windows.test.js` har bir muhim oyna va xato holatini brauzerda ochadi.
+- Sertifikat: `/sertifikat/KOD` (ommaviy). Maxfiylik siyosati: `/maxfiylik`. Uni yurist koʻrib chiqishi kerak.
+
 ## Testlar
 
 ```bash

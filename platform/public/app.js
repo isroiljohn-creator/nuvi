@@ -5,7 +5,7 @@ const mln=n=>n>=1e6?(n/1e6).toFixed(1).replace('.0','').replace('.',',')+' mln':
 const ini=n=>String(n).trim().split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase();
 const av=(n,d)=>`<span class="av ${d||''}" aria-hidden="true">${esc(ini(n))}</span>`;
 const tel=p=>p?p.replace(/^998(\d\d)(\d{3})(\d\d)(\d\d)$/,'+998 $1 $2 $3 $4').replace(/^(\d{11,})$/,'+$1'):'';
-const SRC={ig:['Instagram','ig'],tg:['Telegram','tg'],web:['Sayt','web'],tel:['Telefon','phone'],email:['Email','mail'],api:['API','plug'],manual:['Qoʻlda','users']};
+const SRC={ig:['Instagram','ig'],tg:['Telegram','tg'],web:['Sayt','web'],tel:['Telefon','phone'],email:['Email','mail'],api:['API','plug'],meta:['Meta reklama','ig'],manual:['Qoʻlda','users']};
 // Toshkent vaqti
 const TZ={timeZone:'Asia/Tashkent'},ymd=d=>new Date(+new Date(d)+18e6).toISOString().slice(0,10),hm=d=>new Date(d).toLocaleTimeString('ru-RU',{...TZ,hour:'2-digit',minute:'2-digit'});
 const when=d=>{if(!d)return'';const n=dayName(ymd(d));return n==='Bugun'?hm(d):`${n} ${hm(d)}`};
@@ -24,11 +24,12 @@ const apps=()=>ROLES[ME.user.role][1]();
 
 class ApiError extends Error{constructor(m,s,d){super(m);this.s=s;this.d=d}}
 async function api(method,path,body){let r;try{r=await fetch('/api'+path,{method,headers:{'x-nuvi':'1',...(body instanceof FormData?{}:{'content-type':'application/json'})},body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)})}catch{throw new ApiError('Internet yoʻq. Ulanishni tekshiring.',0)}
- const d=await r.json().catch(()=>({}));if(r.status===401&&ME?.user){ME={user:null};location.hash='';route()}if(!r.ok)throw new ApiError(d.error||'Tizim xatosi. Qayta urining.',r.status,d);return d}
+ const d=await r.json().catch(()=>({}));if(r.status===401&&ME?.user){ME={user:null};S.expired=location.hash.slice(1);route()}if(!r.ok)throw new ApiError(d.error||'Tizim xatosi. Qayta urining.',r.status,d);return d}
 const get=p=>api('GET',p),post=(p,b={})=>api('POST',p,b),patch=(p,b)=>api('PATCH',p,b),put=(p,b={})=>api('PUT',p,b),del=p=>api('DELETE',p);
 
 const V={};// view → [yuklash, chizish]
 const head=(t,r='')=>`<div class="head"><h1>${t}</h1>${r}</div>`;
+const formErr=(f,m)=>{f.querySelector('.err.all')?.remove();if(!m)return;const b=f.querySelector('.btn.p')?.closest('.row')||f.querySelector('.btn.p');const e=`<p class="err all" role="alert">${esc(m)}</p>`;b?b.insertAdjacentHTML('beforebegin',e):f.insertAdjacentHTML('beforeend',e)};
 const page=(h,w='')=>`<div class="page ${w}">${h}</div>`;
 /** Keng ekranda ustunli jadval, telefonda oddiy qator. cells: [html, faqatKeng?] */
 const table=(cols,heads,rows)=>`<div class="tb" style="--c:${cols}"><div class="th" aria-hidden="true">${heads.map(h=>`<span>${h}</span>`).join('')}<span></span></div><ul>${rows.map(r=>`<li><button class="tr" data-a="${r.a}" data-v="${esc(r.v)}">${r.cells.map(c=>Array.isArray(c)?`<span class="hm">${c[0]}</span>`:`<span>${c}</span>`).join('')}${ic('next')}</button></li>`).join('')}</ul></div>`;
@@ -46,8 +47,9 @@ const f=(l,h)=>`<label class="f">${l}${h}</label>`;
 function side(){if(!ME.user)return;const R=ROLES[ME.user.role],P=apps(),A=Object.keys(P);if(!P[S.app]?.includes(S.view))S.app=A.find(a=>P[a].includes(S.view))||A[0];
  $('#side').innerHTML=`<div class="brand">${word('currentColor')}${A.length>1?`<button data-a="apps" aria-expanded="false" aria-label="Mahsulot: ${S.app}">${S.app}${ic('down')}</button><div class="pop" id="menu" popover="auto">${A.map(a=>`<a href="#${P[a][0]}" data-app="${a}"${a===S.app?' aria-current="true"':''}>${a}${ic('check')}</a>`).join('')}</div>`:`<span>${S.app}</span>`}</div>
  <nav id="nav" aria-label="${S.app}">${P[S.app].map(k=>`<a href="#${k}"${k===S.view?' aria-current="page"':''}>${ic(NAV[k][1])}${NAV[k][0]}${ME[k]?`<i>${ME[k]}</i>`:''}</a>`).join('')}</nav>
+ <div class="util"><button data-a="find" aria-label="Qidirish">${ic('find')}<span>Qidirish</span><kbd>/</kbd></button><button data-a="bell" aria-label="Xabarlar${ME.unread?`, ${ME.unread} ta yangi`:''}">${ic('bell')}<span>Xabarlar</span>${ME.unread?`<i>${ME.unread>99?'99+':ME.unread}</i>`:''}</button></div>
  <button class="prof" data-a="prof" aria-label="${esc(ME.user.name)}, ${R[0]}. Profil">${av(ME.user.name)}<span>${esc(ME.user.name)}<small>${R[0]}</small></span></button>`}
-const refreshMe=async()=>{ME=await get('/me');side()};
+const refreshMe=async()=>{const v=ME?.v,n=await get('/me');if(!n.user&&ME?.user){ME={user:null};S.expired=location.hash.slice(1);return route()}ME=n;side();if(v&&n.v&&v!==n.v&&!S.stale){S.stale=1;clearTimeout(tt);T.innerHTML='<div><span>nuvi yangilandi</span><button data-a="refresh">Yangilash</button></div>';liftToast()}};
 let seq=0;
 /** Sahifani yuklab chizadi. keep: joyida yangilash. */
 async function load(keep){const n=++seq,v=V[S.view+(S.arg&&V[S.view+'/']?'/':'')]||V[S.view];

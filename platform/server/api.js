@@ -12,10 +12,14 @@ import * as learn from './learn.js';
 import * as ev from './events.js';
 import * as mcp from './mcp.js';
 import { list, connectService, disconnectService, pbxCall, base } from './integrations.js';
-import { sendToLead, payLink } from './hooks.js';
+import { sendToLead, payLink, orderStatus } from './hooks.js';
 import * as ai from './ai.js';
+import { listen } from './bus.js';
+import fsp from 'node:fs/promises';
 
 export const api = Router();
+// Interfeys fayllari oʻzgarsa, ochiq sahifalar yangilanishni taklif qiladi
+const PUB = new URL('../public/', import.meta.url), VERSION = hash((await Promise.all((await fsp.readdir(PUB)).sort().map(f => fsp.readFile(new URL(f, PUB))))).join('')).slice(0, 10);
 const limit = (n, m = 15) => rateLimit({ windowMs: m * 6e4, limit: n, message: { error: 'Juda koʻp urinish. Birozdan keyin qayting.' }, skip: () => process.env.DEV_LOGIN === '1' && process.env.NO_LIMIT === '1' });
 const h = fn => async (req, res) => { const r = await fn(req, res); if (!res.headersSent) res.json(r ?? { ok: true }); };
 const id = (req, k = 'id') => { const n = Number(req.params[k]); if (!Number.isInteger(n) || n < 1 || n > 2147483647) throw new Err('Topilmadi', 404); return n; };
@@ -36,10 +40,10 @@ api.patch('/v1/leads/:id', h(async req => ({ id: await core.updateLead(req.user,
 
 /* CSRF: begona sayt bu sarlavhani qoʻsha olmaydi */
 api.use((req, res, next) => ['GET', 'HEAD'].includes(req.method) || req.get('x-nuvi') === '1' ? next() : res.status(403).json({ error: 'Ruxsat yoʻq' }));
-api.use(json({ limit: '300kb' }));
+api.use(json({ limit: '1mb' }));
 
 api.post('/login/start', limit(10), h(req => startLogin(req.body.phone)));
-api.post('/login/verify', limit(20), h(async (req, res) => { const r = await verifyLogin(req.body.phone, req.body.code); res.cookie(COOKIE, r.token, cookieOpts()); return { ok: true }; }));
+api.post('/login/verify', limit(20), h(async (req, res) => { const r = await verifyLogin(req.body.phone, req.body.code, req.get('user-agent')); res.cookie(COOKIE, r.token, cookieOpts()); return { ok: true }; }));
 api.post('/logout', h(async (req, res) => { if (req.cookies[COOKIE]) await q('delete from sessions where token_hash=$1', [hash(req.cookies[COOKIE])]); res.clearCookie(COOKIE, { path: '/' }); }));
 api.get('/me', h(async req => {
   const u = await sessionUser(req); if (!u) return { user: null };
@@ -47,14 +51,28 @@ api.get('/me', h(async req => {
   if (['seller', 'founder'].includes(u.role)) { c.bugun = (await core.today(u)).length; c.schema = await core.schema(); c.companies = (await one('select count(*)::int n from companies')).n; c.ai = await ai.aiOn(); }
   if (['curator', 'founder'].includes(u.role)) { c.tekshiruv = (await learn.reviews()).length; c.savollar = (await learn.questions()).length; }
   if (u.role === 'student') c.vazifalar = (await learn.homework(u)).filter(x => !x.status || x.status === 'fix').length;
-  return { user: { id: u.id, name: u.name, role: u.role, phone: u.phone }, ...c };
+  c.unread = (await one('select count(*)::int n from notifications where user_id=$1 and read_at is null', [u.id])).n;
+  return { user: { id: u.id, name: u.name, role: u.role, phone: u.phone, tg: !!u.telegram_id, tg_on: u.tg_on }, v: VERSION, ...c };
 }));
+
+const any = role();
+api.get('/events', any, (req, res) => listen(req.user.id, res));
+api.get('/notifications', any, h(req => q('select id,kind,title,body,link,read_at,created_at from notifications where user_id=$1 order by id desc limit 60', [req.user.id])));
+api.post('/notifications/read', any, h(req => q('update notifications set read_at=now() where user_id=$1 and read_at is null and ($2::bigint is null or id=$2)', [req.user.id, num(req.body.id)]).then(() => null)));
+api.get('/sessions', any, h(async req => (await q('select id,agent,seen_at,created_at,token_hash from sessions where user_id=$1 and expires_at>now() order by seen_at desc', [req.user.id])).map(({ token_hash, ...s }) => ({ ...s, me: token_hash === req.user.session_hash }))));
+api.delete('/sessions/:id', any, h(req => q('delete from sessions where user_id=$1 and id=$2', [req.user.id, id(req)]).then(() => null)));
+api.post('/sessions/others', any, h(req => q('delete from sessions where user_id=$1 and token_hash<>$2', [req.user.id, req.user.session_hash]).then(() => null)));
+api.patch('/profile', any, h(async req => { if (req.body.name !== undefined) await q('update users set name=$2 where id=$1', [req.user.id, need(str(req.body.name, 120), 'Ismingizni yozing')]); if (typeof req.body.tg_on === 'boolean') await q('update users set tg_on=$2 where id=$1', [req.user.id, req.body.tg_on]); }));
+api.get('/telegram-link', any, h(async () => { const c = (await list()).find(s => s.key === 'tg'); need(c.bot, 'Telegram bot hali ulanmagan'); return { url: `https://t.me/${c.bot}?start=kirish` }; }));
+api.get('/search', any, h(req => core.searchAll(req.user, str(req.query.q, 100))));
 
 /* ---------- CRM ---------- */
 const crm = role('seller', 'founder'), boss = role('founder'), cur = role('curator', 'founder'), stu = role('student');
 api.get('/today', crm, h(req => core.today(req.user)));
 api.get('/leads', crm, h(req => core.listLeads(req.user, { search: str(req.query.q, 100), owner: num(req.query.owner), pipeline_id: num(req.query.pipeline), tag: str(req.query.tag, 40) || null, company_id: num(req.query.company) })));
 api.post('/leads', crm, h(req => core.createLead(req.user, { name: need(str(req.body.name), 'Ismni yozing'), phone: req.body.phone, course_id: req.body.course_id, pipeline_id: req.body.pipeline_id })));
+api.post('/leads/bulk', crm, h(req => core.bulk(req.user, req.body)));
+api.post('/leads/import', boss, h(req => core.importLeads(req.user, req.body)));
 api.get('/leads/:id', crm, h(async req => ({ ...await core.leadThread(req.user, id(req)), ai: await ai.aiOn() })));
 api.patch('/leads/:id', crm, h(async req => ({ id: await core.updateLead(req.user, id(req), req.body) })));
 api.delete('/leads/:id', boss, h(req => core.deleteLead(req.user, id(req))));
@@ -75,6 +93,11 @@ api.get('/calls/:id/audio', crm, async (req, res) => {
 api.get('/companies', crm, h(req => core.companies(req.user, str(req.query.q, 100))));
 api.patch('/companies/:id', crm, h(req => core.saveCompany(req.user, id(req), req.body)));
 api.get('/debts', boss, h(() => core.debts()));
+api.get('/payments', boss, h(() => core.payments()));
+api.post('/payments/:id/refund', boss, h(req => core.refundManual(req.user, id(req))));
+api.put('/enrollments/:id/due', boss, h(req => core.setDue(req.user, id(req), req.body.date)));
+api.get('/export/:kind', boss, async (req, res) => { const c = await core.exportCsv(req.user, req.params.kind); res.set({ 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="nuvi-${req.params.kind}.csv"` }).send(c); });
+api.get('/audit', boss, h(() => q('select a.id,a.via,a.action,a.detail,a.created_at,u.name from audit a left join users u on u.id=a.user_id order by a.id desc limit 200')));
 api.get('/report', boss, h(() => core.report()));
 
 /* ---------- Oʻquvchi ---------- */
@@ -91,6 +114,7 @@ api.get('/homework', stu, h(req => learn.homework(req.user)));
 api.get('/homework/:id', stu, h(req => learn.homeworkFor(req.user, id(req))));
 api.post('/homework/:id', stu, limit(30), h(req => learn.submit(req.user, id(req), req.body.answer)));
 api.get('/ranking', stu, h(req => learn.ranking(req.user)));
+api.get('/orders/:id', stu, h(req => orderStatus(req.user.id, id(req))));
 api.post('/pay', stu, h(async req => ({ url: await payLink(req.user.id, req.body) })));
 
 /* ---------- Kurator ---------- */
@@ -100,7 +124,7 @@ api.post('/reviews/:id', cur, h(req => learn.grade(req.user, id(req), req.body))
 api.get('/questions', cur, h(() => learn.questions()));
 api.post('/questions/:id', cur, h(req => learn.answer(req.user, id(req), req.body.text)));
 api.get('/students', cur, h(() => core.students()));
-api.post('/students/:id/remind', cur, h(async req => { if (!await learn.notify(id(req), 'Darslaringiz sizni kutyapti. Bugun bittasini koʻring: ' + base())) throw new Err('Oʻquvchi Telegram botni hali ulamagan'); }));
+api.post('/students/:id/remind', cur, h(req => learn.remind(id(req))));
 
 /* ---------- Asoschi ---------- */
 api.put('/enrollments/:id/override', boss, h(req => core.setOverride(req.user, id(req), req.body.value)));
@@ -108,9 +132,12 @@ api.get('/courses', boss, h(req => learn.editor(num(req.query.id))));
 api.post('/courses', boss, h(req => learn.saveCourse(req.user, req.body)));
 api.post('/modules', boss, h(req => learn.saveModule(req.user, req.body)));
 api.post('/lessons', boss, h(req => learn.saveLesson(req.user, req.body)));
+api.delete('/lessons/:id', boss, h(req => learn.deleteLesson(req.user, id(req))));
+api.delete('/modules/:id', boss, h(req => learn.deleteModule(req.user, id(req))));
+api.post('/move/:kind/:id', boss, h(req => learn.move(req.params.kind, id(req), Number(req.body.dir))));
 const upload = multer({ storage: multer.diskStorage({ destination: (_r, _f, cb) => { fs.mkdirSync(learn.UPLOADS, { recursive: true }); cb(null, learn.UPLOADS); }, filename: (_r, _f, cb) => cb(null, crypto.randomUUID() + '.mp4') }), limits: { fileSize: 2 * 1024 ** 3, files: 1 }, fileFilter: (_r, f, cb) => cb(f.mimetype === 'video/mp4' ? null : new Err('Faqat MP4 video'), f.mimetype === 'video/mp4') });
 api.post('/lessons/:id/video', boss, upload.single('video'), h(req => learn.setVideo(id(req), need(req.file, 'Video tanlang').filename)));
-api.get('/overview', boss, h(() => core.overview()));
+api.get('/overview', boss, h(async () => ({ ...await core.overview(), setup: await core.setupSteps() })));
 api.post('/approvals/:id', boss, h(async req => ({ message: await mcp.decide(req.user, id(req), req.body.ok === true) })));
 api.get('/team', boss, h(() => learn.team()));
 api.post('/team', boss, h(req => learn.saveMember(req.user, req.body)));

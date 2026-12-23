@@ -21,7 +21,7 @@ export async function startLogin(raw) {
 }
 export const sendCode = async (tg, u) => telegram(tg.token, 'sendMessage', { chat_id: u.telegram_id, text: `Kirish kodi: ${await issueCode(u.phone)}\n10 daqiqa ishlaydi. Hech kimga bermang.` });
 
-export async function verifyLogin(raw, code) {
+export async function verifyLogin(raw, code, agent = '') {
   const ph = phone(raw);
   const c = await one('update login_codes set tries=tries+1 where phone=$1 and expires_at>now() and tries<5 returning *', [ph]);
   if (!c) throw new Err('Kod eskirgan. Yangisini oling.');
@@ -29,7 +29,7 @@ export async function verifyLogin(raw, code) {
   await q('delete from login_codes where phone=$1', [ph]);
   const u = need(await one('select * from users where phone=$1 and active', [ph]), 'Ruxsat yoʻq', 403);
   const t = token();
-  await q(`insert into sessions(token_hash,user_id,expires_at) values($1,$2,now()+interval '${DAYS} days')`, [hash(t), u.id]);
+  await q(`insert into sessions(token_hash,user_id,expires_at,agent) values($1,$2,now()+interval '${DAYS} days',$3)`, [hash(t), u.id, String(agent).slice(0, 300)]);
   return { token: t, user: u };
 }
 export const COOKIE = 'nuvi';
@@ -37,7 +37,7 @@ export const cookieOpts = () => ({ httpOnly: true, sameSite: 'lax', secure: proc
 export async function sessionUser(req) {
   const t = req.cookies?.[COOKIE]; if (!t) return null;
   const u = await one('select u.*, s.token_hash session_hash from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at>now() and u.active', [hash(t)]);
-  if (u && (!u.last_seen || Date.now() - u.last_seen > 3e5)) await q('update users set last_seen=now() where id=$1', [u.id]);
+  if (u && (!u.last_seen || Date.now() - u.last_seen > 3e5)) { await q('update users set last_seen=now() where id=$1', [u.id]); await q('update sessions set seen_at=now() where token_hash=$1', [u.session_hash]); }
   return u || null;
 }
 /** Rol tekshiruvi har bir soʻrovda serverda. */

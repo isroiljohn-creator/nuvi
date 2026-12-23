@@ -6,6 +6,7 @@ const F = (key, label, secret = true) => ({ key, label, secret });
 export const SERVICES = {
   tg: { name: 'Telegram bot', fields: [F('token', 'BotFather bergan token')] },
   ig: { name: 'Instagram', fields: [F('token', 'Instagram access token'), F('app_secret', 'Ilova maxfiy kaliti (App secret)')], hook: '/hooks/instagram', verify: true },
+  meta: { name: 'Meta reklama formasi', fields: [F('token', 'Sahifa access token'), F('app_secret', 'Ilova maxfiy kaliti (App secret)')], hook: '/hooks/meta', verify: true },
   web: { name: 'Sayt', fields: [], auto: true },
   pbx: { name: 'OnlinePBX', fields: [F('domain', 'Domen, masalan nuvi.onpbx.ru', false), F('api_key', 'API kalit')], hook: '/hooks/pbx' },
   payme: { name: 'Payme', fields: [F('merchant', 'Kassa ID', false), F('key', 'Kassa kaliti')], hook: '/hooks/payme' },
@@ -13,6 +14,7 @@ export const SERVICES = {
   email: { name: 'Email', fields: [F('user', 'Email manzil', false), F('pass', 'Ilova paroli'), F('smtp', 'SMTP server, masalan smtp.gmail.com', false), F('imap', 'IMAP server, masalan imap.gmail.com', false)] },
   sms: { name: 'SMS (Eskiz)', fields: [F('email', 'Email', false), F('password', 'Parol')] },
   drm: { name: 'Video DRM (VdoCipher)', fields: [F('secret', 'API secret key')] },
+  stt: { name: 'Qoʻngʻiroqni matnga aylantirish (ElevenLabs)', fields: [F('key', 'ElevenLabs API kaliti')] },
   ai: { name: 'AI ustoz (Claude)', fields: [F('key', 'Claude API kaliti')] },
 };
 export const base = () => (process.env.PUBLIC_URL || 'http://localhost:' + (process.env.PORT || 3000)).replace(/\/$/, '');
@@ -29,15 +31,18 @@ export async function http(url, { json, form, headers = {}, method, timeout = 10
   if (!r.ok) throw Object.assign(new Err('Xizmat javob bermadi', 502), { detail: d, code: r.status });
   return d;
 }
+export const markOk = key => q('update integrations set last_error=null, error_at=null where key=$1 and last_error is not null', [key]);
+export const markBad = (key, e) => q('update integrations set last_error=$2, error_at=now() where key=$1', [key, String(e?.detail?.description || e?.detail?.error?.message || e?.message || e).slice(0, 200)]);
 const TG = () => process.env.TELEGRAM_API || 'https://api.telegram.org';
 export const telegram = (tok, method, json) => http(`${TG()}/bot${tok}/${method}`, { json });
 
 export async function list() {
-  const have = Object.fromEntries((await q('select key,config from integrations')).map(r => [r.key, open(r.config)]));
+  const rows = await q('select key,config,last_error,error_at from integrations'), have = Object.fromEntries(rows.map(r => [r.key, open(r.config)]));
   return Object.entries(SERVICES).map(([key, s]) => {
     const c = have[key];
     const o = { key, name: s.name, fields: s.fields, on: !!c || (key === 'ai' && !!process.env.ANTHROPIC_API_KEY) };
     if (c && s.hook) o.hook = base() + s.hook + (key === 'pbx' ? '/' + c.hook : '');
+    const bad = rows.find(r => r.key === key); if (bad?.last_error) Object.assign(o, { error: bad.last_error, error_at: bad.error_at });
     if (c && s.verify) o.verify = c.verify;
     if (c && key === 'tg') o.bot = c.username;
     if (c && key === 'web') o.code = `<script src="${base()}/form.js" data-key="${c.key}"></script>`;
@@ -49,14 +54,14 @@ export async function connectService(key, input) {
   for (const f of s.fields) c[f.key] = need(str(input?.[f.key], 2000), `${f.label}: toʻldiring`);
   if (key === 'web') c.key = token(12);
   if (key === 'pbx') c.hook = token(18);
-  if (key === 'ig') c.verify = token(12);
+  if (key === 'ig' || key === 'meta') c.verify = token(12);
   if (key === 'tg') {
     let me; try { me = await telegram(c.token, 'getMe', {}); } catch { throw new Err('Telegram bu tokenni qabul qilmadi'); }
     c.username = me.result.username; c.hook = token(24);
     if (base().startsWith('https')) await telegram(c.token, 'setWebhook', { url: base() + '/hooks/telegram', secret_token: c.hook, allowed_updates: ['message'] });
   }
   if (key === 'email') await (await import('./mail.js')).check(c);
-  await q('insert into integrations(key,config) values($1,$2) on conflict(key) do update set config=$2, updated_at=now()', [key, seal(c)]);
+  await q('insert into integrations(key,config) values($1,$2) on conflict(key) do update set config=$2, updated_at=now(), last_error=null, error_at=null', [key, seal(c)]);
 }
 export async function disconnectService(key) {
   const c = await config(key);

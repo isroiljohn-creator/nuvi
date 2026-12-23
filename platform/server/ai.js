@@ -46,3 +46,5 @@ export const suggest = ({ lead, courses, log }) => ask(
   z.object({ reply: z.string() }),
   `Siz nuvi sotuvchisi uchun mijozga javob qoralamasini yozasiz. ${STYLE} Koʻpi bilan 3 gap, oxirida bitta savol. Faqat quyidagi maʼlumotga tayaning, narx, chegirma, sana yoki vaʼdani toʻqimang.\n${courses.map(c => `${c.title}: ${c.price} soʻm`).join('\n')}`,
   [{ role: 'user', content: `Mijoz: ${lead.name}. Qiziqqan kursi: ${lead.course || 'nomaʼlum'}.\n<suhbat>\n${log.map(m => `${m.dir === 'in' ? 'Mijoz' : 'Biz'}: ${m.body}`).join('\n')}\n</suhbat>\nJavob qoralamasini yozing.` }]);
+
+export const callSummary = text => ask(z.object({ summary: z.string() }), `Sotuv qoʻngʻirogʻi matnidan sotuvchi uchun xulosa yozasiz. ${STYLE} Koʻpi bilan 3 gap: mijoz nima xohlaydi, eʼtirozi nima, keyingi qadam. Matnda yoʻq narsani qoʻshmang.`, [{ role: 'user', content: `<qoʻngʻiroq>\n${text}\n</qoʻngʻiroq>` }]);
