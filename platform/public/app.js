@@ -20,7 +20,10 @@ const ROLES={
  student:['Oʻquvchi',()=>({Academy:['darslar','vazifalar','reyting']})],
  curator:['Kurator',()=>({Academy:['tekshiruv','savollar','oquvchilar']})],
  founder:['Asoschi',()=>({Boshqaruv:['umumiy','jamoa','sozlama'],CRM:['lidlar','suhbatlar','qongiroqlar','tolovlar','hisobot',...co()],Academy:['oquvchilar','kurslar','tekshiruv','savollar']})]};
-const apps=()=>ROLES[ME.user.role][1]();
+/** Alohida domenda faqat oʻsha mahsulot koʻrinadi. */
+const allApps=()=>ROLES[ME.user.role][1]();
+const apps=()=>{const a=allApps();return S.product&&a[S.product]?{[S.product]:a[S.product]}:a};
+const atHost=d=>{if('urls' in d){S.product=d.product;S.urls=d.urls;document.title=d.product?`nuvi ${d.product}`:'nuvi'}return d};
 
 class ApiError extends Error{constructor(m,s,d){super(m);this.s=s;this.d=d}}
 async function api(method,path,body){let r;try{r=await fetch('/api'+path,{method,headers:{'x-nuvi':'1',...(body instanceof FormData?{}:{'content-type':'application/json'})},body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)})}catch{throw new ApiError('Internet yoʻq. Ulanishni tekshiring.',0)}
@@ -34,7 +37,8 @@ const kb=n=>n>1e6?(n/1e6).toFixed(1).replace('.',',')+' MB':Math.max(1,Math.roun
 const att=(fs=[])=>fs.map(x=>{const u='/api/files/'+x.id,n=esc(x.name);return /^image\//.test(x.mime)?`<a class="pic" href="${u}" target="_blank"><img src="${u}" alt="${n}" loading="lazy"></a>`:/^audio\//.test(x.mime)?`<div class="aud"><audio preload="none" data-src="${u}"></audio><div class="play"><button type="button" class="btn ic" data-a="audio" aria-label="Tinglash">${ic('play')}</button><div class="bar grow"><i style="width:0"></i></div></div></div>`:/^video\//.test(x.mime)?`<a class="fl" href="${u}" target="_blank">${ic('play')}<span>${n}<small>${kb(x.size)}</small></span></a>`:`<a class="fl" href="${u}" download>${ic('file')}<span>${n}<small>${kb(x.size)}</small></span></a>`}).join('');
 const FILES='image/*,audio/*,video/mp4,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip';
 const upFile=async file=>{if(file.size>20*1024*1024)throw new Error('Fayl 20 MB dan katta');const fd=new FormData();fd.append('file',file);return api('POST','/files',fd)};
-const formErr=(f,m)=>{f.querySelector('.err.all')?.remove();if(!m)return;const b=f.querySelector('.btn.p')?.closest('.row')||f.querySelector('.btn.p');const e=`<p class="err all" role="alert">${esc(m)}</p>`;b?b.insertAdjacentHTML('beforebegin',e):f.insertAdjacentHTML('beforeend',e)};
+/** Server xatosi: qaysi maydonga tegishli boʻlsa, oʻshanda; aks holda pastdagi xabarda. Forma qimirlamaydi. */
+const formErr=(f,m)=>{unmark(f);if(!m)return;const L=[...f.querySelectorAll('label.f input:not([type=file]):not([type=hidden]),label.f textarea')].filter(e=>e.offsetParent),t=/raqam|telefon/i.test(m)&&L.find(e=>e.type==='tel')||/email/i.test(m)&&L.find(e=>/mail|user/.test(e.id))||/summa|narx|qoldiq/i.test(m)&&L.find(e=>e.dataset.sum!=null)||(L.length===1?L[0]:null);if(t){mark(t,m);t.focus()}else toast(m)};
 const page=(h,w='')=>`<div class="page ${w}">${h}</div>`;
 /** Keng ekranda ustunli jadval, telefonda oddiy qator. cells: [html, faqatKeng?] */
 const table=(cols,heads,rows)=>`<div class="tb" style="--c:${cols}"><div class="th" aria-hidden="true">${heads.map(h=>`<span>${h}</span>`).join('')}<span></span></div><ul>${rows.map(r=>`<li><button class="tr" data-a="${r.a}" data-v="${esc(r.v)}">${r.cells.map(c=>Array.isArray(c)?`<span class="hm">${c[0]}</span>`:`<span>${c}</span>`).join('')}${ic('next')}</button></li>`).join('')}</ul></div>`;
@@ -54,7 +58,7 @@ function side(){if(!ME.user)return;const R=ROLES[ME.user.role],P=apps(),A=Object
  <nav id="nav" aria-label="${S.app}">${P[S.app].map(k=>`<a href="#${k}"${k===S.view?' aria-current="page"':''}>${ic(NAV[k][1])}${NAV[k][0]}${ME[k]?`<i>${ME[k]}</i>`:''}</a>`).join('')}</nav>
  <div class="util"><button data-a="find" aria-label="Qidirish">${ic('find')}<span>Qidirish</span><kbd>/</kbd></button><button data-a="bell" aria-label="Xabarlar${ME.unread?`, ${ME.unread} ta yangi`:''}">${ic('bell')}<span>Xabarlar</span>${ME.unread?`<i>${ME.unread>99?'99+':ME.unread}</i>`:''}</button></div>
  <button class="prof" data-a="prof" aria-label="${esc(ME.user.name)}, ${R[0]}. Profil">${av(ME.user.name)}<span>${esc(ME.user.name)}<small>${R[0]}</small></span></button>`}
-const refreshMe=async()=>{const v=ME?.v,n=await get('/me');if(!n.user&&ME?.user){ME={user:null};S.expired=location.hash.slice(1);return route()}ME=n;side();if(v&&n.v&&v!==n.v&&!S.stale){S.stale=1;clearTimeout(tt);T.innerHTML='<div><span>nuvi yangilandi</span><button data-a="refresh">Yangilash</button></div>';liftToast()}};
+const refreshMe=async()=>{const v=ME?.v,n=atHost(await get('/me'));if(!n.user&&ME?.user){ME={user:null};S.expired=location.hash.slice(1);return route()}ME=n;side();if(v&&n.v&&v!==n.v&&!S.stale){S.stale=1;clearTimeout(tt);T.innerHTML='<div><span>nuvi yangilandi</span><button data-a="refresh">Yangilash</button></div>';liftToast()}};
 let seq=0;
 /** Sahifani yuklab chizadi. keep: joyida yangilash. */
 async function load(keep){const n=++seq,v=V[S.view+(S.arg&&V[S.view+'/']?'/':'')]||V[S.view];
@@ -69,7 +73,7 @@ const T=$('#toast');for(const d of document.querySelectorAll('dialog'))d.addEven
 const liftToast=()=>($('#modal[open]')||$('#drawer[open]')||document.body).append(T);
 const calm=matchMedia('(prefers-reduced-motion: reduce)');
 const clearToast=()=>{const d=T.firstChild;if(!d)return;undo=null;if(calm.matches)return d.remove();d.classList.add('go');d.onanimationend=()=>d.remove()};
-let tt,undo=null;function toast(t,back,ok){undo=back||null;setTimeout(liftToast);T.innerHTML=`<div>${ok?doneMark():''}<span>${esc(t)}</span>${back?'<button data-a="undo">Qaytarish</button>':''}</div>`;clearTimeout(tt);tt=setTimeout(clearToast,back?8000:4500)}
+let tt,undo=null;function toast(t,back,ok){undo=back||null;setTimeout(liftToast);T.innerHTML=`<div>${ok?doneMark():''}<span>${esc(t)}</span>${back?'<button data-a="undo">Qaytarish</button>':''}</div>`;clearTimeout(tt);tt=setTimeout(clearToast,back||t.length>50?8000:4500)}
 const modal=h=>{$('#modal').innerHTML=h+`<button class="mx" data-a="mclose" aria-label="Yopish">${ic('x')}</button>`;if(!$('#modal').open)$('#modal').showModal();liftToast()};
 const shut=()=>$('#modal').close();
 const go=h=>{if(location.hash==='#'+h)route();else location.hash=h};

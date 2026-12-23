@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { q, one } from './db.js';
 import { Err, need, hash, token, same, phone } from './util.js';
 import { config, telegram, sendSms } from './integrations.js';
+import { allow } from './products.js';
 
 const DAYS = 30;
 export async function issueCode(ph) {
@@ -9,9 +10,10 @@ export async function issueCode(ph) {
   await q(`insert into login_codes values($1,$2,now()+interval '10 minutes',0) on conflict(phone) do update set code_hash=$2, expires_at=excluded.expires_at, tries=0`, [ph, hash(ph + code)]);
   return code;
 }
-export async function startLogin(raw) {
+export async function startLogin(raw, product = null) {
   const ph = phone(raw);
-  const u = need(await one('select * from users where phone=$1 and active', [ph]), 'Bu raqam roʻyxatda yoʻq. Menejeringizga yozing.', 404);
+  const u = need(await one('select * from users where phone=$1 and active', [ph]), 'Bu raqam roʻyxatda yoʻq', 404);
+  allow(product, u.role);
   if (process.env.DEV_LOGIN === '1') return { sent: 'dev', code: await issueCode(ph) };
   const tg = await config('tg');
   if (tg && u.telegram_id) { await sendCode(tg, u); return { sent: 'telegram' }; }

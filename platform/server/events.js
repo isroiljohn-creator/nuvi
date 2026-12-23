@@ -108,11 +108,11 @@ async function reminders() {
 }
 export async function deliver() { await sendTelegram(); await (await import('./push.js')).sendPush(); }
 async function sendTelegram() {
-  const { config, telegram, base } = await import('./integrations.js'), c = await config('tg');
+  const { config, telegram } = await import('./integrations.js'), { linkTo } = await import('./products.js'), c = await config('tg');
   for (let i = 0; i < 30; i++) {
     const n = await one(`update notifications n set tg_at=now() from users u where u.id=n.user_id and n.id=(select n.id from notifications n join users u on u.id=n.user_id where n.tg_at is null and n.read_at is null and n.created_at>now()-interval '6 hours' and u.telegram_id is not null and u.tg_on and u.active order by n.id limit 1 for update of n skip locked) returning n.*, u.telegram_id`);
     if (!n || !c) return;
-    await telegram(c.token, 'sendMessage', { chat_id: n.telegram_id, text: [n.title, n.body, `${base()}/#${n.link.startsWith('lead-') ? 'lidlar/' + n.link.slice(5) : n.link}`].filter(Boolean).join('\n'), link_preview_options: { is_disabled: true } }).catch(e => console.error('tg note', e.message));
+    await telegram(c.token, 'sendMessage', { chat_id: n.telegram_id, text: [n.title, n.body, linkTo(n.link)].filter(Boolean).join('\n'), link_preview_options: { is_disabled: true } }).catch(e => console.error('tg note', e.message));
   }
 }
 /** Uzoq ishlaydi, shuning uchun alohida navbatda. */

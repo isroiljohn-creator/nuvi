@@ -12,6 +12,8 @@ import { stream, certificateView } from './learn.js';
 import { tick, deliver, summarize } from './events.js';
 import { publicView, sweep } from './files.js';
 import { daily } from './backup.js';
+import { productOf, title } from './products.js';
+import fs from 'node:fs';
 import { pollMail } from './mail.js';
 import cors from './cors.js';
 
@@ -34,7 +36,9 @@ export function createApp() {
   app.get('/maxfiylik', (_q, res) => res.sendFile('privacy.html', { root: PUB }));
   app.get('/f/:id', publicView);
   app.use('/api', api);
-  app.use(express.static(PUB, { maxAge: 0, setHeaders: (res, f) => { if (f.endsWith('.webmanifest')) res.type('application/manifest+json'); } }));
+  const mani = JSON.parse(fs.readFileSync(path.join(PUB, 'manifest.webmanifest')));
+  app.get('/manifest.webmanifest', (req, res) => { const n = title(productOf(req)); res.type('application/manifest+json').send({ ...mani, name: n, short_name: n }); });
+  app.use(express.static(PUB, { maxAge: 0 }));
   app.use((_q, res) => res.status(404).sendFile('index.html', { root: PUB }));
   app.use((e, req, res, _n) => {
     if (e.code === 'LIMIT_FILE_SIZE') e = new Err(/\/files$/.test(req.path) ? 'Fayl 20 MB dan katta' : 'Video 2 GB dan katta. Kichikroq qilib yuklang.', 413);

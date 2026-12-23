@@ -4,8 +4,9 @@ import cors from './cors.js';
 import { rateLimit } from 'express-rate-limit';
 import { q, one, tx } from './db.js';
 import { Err, need, same, phone, str } from './util.js';
-import { config, telegram, telegramFile, http, base, markOk, markBad } from './integrations.js';
+import { config, telegram, telegramFile, http, markOk, markBad } from './integrations.js';
 import * as files from './files.js';
+import { home } from './products.js';
 import fsp from 'node:fs/promises';
 import { inbound, setPhone, settle, refund, advance, createLead } from './core.js';
 import { sendMail } from './mail.js';
@@ -289,7 +290,7 @@ export async function payLink(user_id, { enrollment_id, amount, provider }) {
   if (!Number.isInteger(amount) || amount < 1000 || amount > e.l) throw new Err('Summa notoʻgʻri');
   const c = need(['payme', 'click', 'uzum'].includes(provider) && await config(provider), 'Bu toʻlov usuli ulanmagan');
   const o = await one('insert into orders(enrollment_id,amount) values($1,$2) returning id', [e.id, amount]);
-  if (provider === 'payme') return 'https://checkout.paycom.uz/' + Buffer.from(`m=${c.merchant};ac.order_id=${o.id};a=${amount * 100};c=${base()}/?order=${o.id}`).toString('base64');
+  if (provider === 'payme') return 'https://checkout.paycom.uz/' + Buffer.from(`m=${c.merchant};ac.order_id=${o.id};a=${amount * 100};c=${home('Academy')}/?order=${o.id}`).toString('base64');
   if (provider === 'uzum') return 'https://www.uzumbank.uz/open-service?' + new URLSearchParams({ serviceId: c.service_id, account: o.id, amount: amount * 100 });
-  return 'https://my.click.uz/services/pay?' + new URLSearchParams({ service_id: c.service_id, merchant_id: c.merchant_id, amount, transaction_param: o.id, return_url: `${base()}/?order=${o.id}` });
+  return 'https://my.click.uz/services/pay?' + new URLSearchParams({ service_id: c.service_id, merchant_id: c.merchant_id, amount, transaction_param: o.id, return_url: `${home('Academy')}/?order=${o.id}` });
 }

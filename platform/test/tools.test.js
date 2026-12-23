@@ -12,7 +12,16 @@ test('suhbatda fayl, birlashtirish, zaxira, oʻrnatish', { skip }, async () => {
   await p.waitForFunction(async () => (await caches.keys()).length && (await navigator.serviceWorker.getRegistration())?.active); await p.reload(); await p.waitForSelector('#nav'); await p.context().setOffline(true); await p.reload(); await p.locator('main', { hasText: 'Internet yoʻq' }).waitFor(); await p.context().setOffline(false); await p.click('[data-a=boot]'); await p.waitForSelector('#nav'); await p.context().close();
 });
 test('vazifaga fayl qoʻshish, kurator koʻradi', { skip }, async () => {
-  await f.post(`/api/leads/${(await f.post('/api/leads', { name: 'Oʻquvchi', phone: '905556002', course_id: c.c })).d.id}/payment`, { amount: 1000000 }); const u = await open('905556002', { viewport: { width: 390, height: 844 } }); await u.nav('vazifalar/' + c.lessons[1]); await u.click('form .btn.p'); await u.locator('.err.all', { hasText: 'fayl qoʻshing' }).waitFor(); await u.setInputFiles('main [data-c=hwfile]', PNG); await u.locator('#hwf .chip', { hasText: 'rasm.png' }).waitFor(); await u.click('form .btn.p'); await u.toast('Topshirildi'); await u.locator('main .pic img').waitFor(); await u.context().close();
+  await f.post(`/api/leads/${(await f.post('/api/leads', { name: 'Oʻquvchi', phone: '905556002', course_id: c.c })).d.id}/payment`, { amount: 1000000 }); const u = await open('905556002', { viewport: { width: 390, height: 844 } }); await u.nav('vazifalar/' + c.lessons[1]); await u.click('form .btn.p'); await u.toast('fayl qoʻshing'); await u.setInputFiles('main [data-c=hwfile]', PNG); await u.locator('#hwf .chip', { hasText: 'rasm.png' }).waitFor(); await u.click('form .btn.p'); await u.toast('Topshirildi'); await u.locator('main .pic img').waitFor(); await u.context().close();
   const k = await open('900000004'); await k.nav('tekshiruv'); await k.locator('main .pic img').waitFor(); await k.context().close();
+});
+test('alohida domen: faqat oʻz mahsuloti, havola oʻtkazadi', { skip }, async () => {
+  const P = new URL(t.base).port, u = h => `http://${h}.localhost:${P}`; Object.assign(process.env, { CRM_URL: u('crm'), ACADEMY_URL: u('academy'), ADMIN_URL: u('admin') });
+  try {
+    const p = await open('900000001'), into = async h => { await p.fill('#lg-phone', '900000001'); await p.click('form .btn.p'); await p.waitForSelector('#lg-code'); await p.fill('#lg-code', (await p.locator('main p').first().textContent()).match(/\d{6}/)[0]); await p.waitForSelector('#nav'); };
+    await p.goto(u('academy')); await p.locator('main h1', { hasText: 'Academy’ga kirish' }).waitFor(); await p.fill('#lg-phone', '900000002'); await p.click('form .btn.p'); await p.locator('label.f>.err', { hasText: 'crm.localhost' }).waitFor();
+    await p.goto(u('crm')); await p.locator('main h1', { hasText: 'CRM’ga kirish' }).waitFor(); await into(); assert.equal(await p.locator('[data-a=apps]').count(), 0); assert.deepEqual(await p.locator('#nav a').evaluateAll(a => a.map(x => x.hash).slice(0, 3)), ['#lidlar', '#suhbatlar', '#qongiroqlar']); assert.equal(await p.title(), 'nuvi CRM');
+    await p.evaluate(() => { location.hash = 'kurslar'; }); await p.waitForURL(u('academy') + '/#kurslar'); await into(); await p.locator('#nav a[href="#kurslar"][aria-current]').waitFor(); await p.context().close();
+  } finally { for (const k of ['CRM_URL', 'ACADEMY_URL', 'ADMIN_URL']) delete process.env[k]; }
 });
 test('sahifada JavaScript xatosi yoʻq', { skip }, () => assert.deepEqual(errs, []));

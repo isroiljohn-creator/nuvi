@@ -15,6 +15,7 @@ import { list, connectService, disconnectService, pbxCall, base } from './integr
 import { sendToLead, payLink, orderStatus } from './hooks.js';
 import * as ai from './ai.js';
 import { listen } from './bus.js';
+import { productOf, urls } from './products.js';
 import * as files from './files.js';
 import * as push from './push.js';
 import * as backup from './backup.js';
@@ -45,12 +46,12 @@ api.patch('/v1/leads/:id', h(async req => ({ id: await core.updateLead(req.user,
 api.use((req, res, next) => ['GET', 'HEAD'].includes(req.method) || req.get('x-nuvi') === '1' ? next() : res.status(403).json({ error: 'Ruxsat yoʻq' }));
 api.use(json({ limit: '1mb' }));
 
-api.post('/login/start', limit(10), h(req => startLogin(req.body.phone)));
+api.post('/login/start', limit(10), h(req => startLogin(req.body.phone, productOf(req))));
 api.post('/login/verify', limit(20), h(async (req, res) => { const r = await verifyLogin(req.body.phone, req.body.code, req.get('user-agent')); res.cookie(COOKIE, r.token, cookieOpts()); return { ok: true }; }));
 api.post('/logout', h(async (req, res) => { if (req.cookies[COOKIE]) await q('delete from sessions where token_hash=$1', [hash(req.cookies[COOKIE])]); res.clearCookie(COOKIE, { path: '/' }); }));
 api.get('/me', h(async req => {
-  const u = await sessionUser(req); if (!u) return { user: null };
-  const c = {};
+  const at = { product: productOf(req), urls: urls() }, u = await sessionUser(req); if (!u) return { user: null, ...at };
+  const c = { ...at };
   if (['seller', 'founder'].includes(u.role)) { c.bugun = (await core.today(u)).length; c.schema = await core.schema(); c.companies = (await one('select count(*)::int n from companies')).n; c.ai = await ai.aiOn(); }
   if (['curator', 'founder'].includes(u.role)) { c.tekshiruv = (await learn.reviews()).length; c.savollar = (await learn.questions()).length; }
   if (u.role === 'student') c.vazifalar = (await learn.homework(u)).filter(x => !x.status || x.status === 'fix').length;

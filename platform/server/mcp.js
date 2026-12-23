@@ -15,6 +15,7 @@ import { sendToLead } from './hooks.js';
 import * as core from './core.js';
 import * as learn from './learn.js';
 import { notify, staff } from './bus.js';
+import { linkTo } from './products.js';
 
 const id = z.number().int().positive();
 const T = (kind, title, description, input, run, summary) => ({ kind, title, description, input, run, summary });
@@ -62,7 +63,7 @@ function server(user) {
         const summary = t.summary ? await t.summary(args) : t.title;
         const a = await one('insert into approvals(tool,args,summary,via,user_id) values($1,$2,$3,$4,$5) returning id', [n, args, summary, user.via, user.id]);
         await notify(await staff('founder'), { kind: 'approval', title: `${user.via} ruxsat soʻrayapti`, body: summary, link: 'umumiy' });
-        return out(`Ruxsat kutilmoqda (№${a.id}): ${summary}. Hali bajarilmadi. Tasdiqlash: ${base()}/#umumiy`);
+        return out(`Ruxsat kutilmoqda (№${a.id}): ${summary}. Hali bajarilmadi. Tasdiqlash: ${linkTo('umumiy')}`);
       }
       const r = await t.run(args, user);
       if (t.kind !== 'read') await core.audit(user, n, JSON.stringify(args).slice(0, 500));
