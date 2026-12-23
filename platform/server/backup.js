@@ -10,7 +10,7 @@ export const DIR = path.join(UPLOADS, 'backups');
 const KEEP = 14, SKIP = new Set(['migrations', 'sessions', 'login_codes', 'play_sessions', 'push_subs', 'oauth_grants']); // kirish kalitlari nusxaga tushmaydi
 /** Jadvallar bogʻliqlik tartibida: avval ota, keyin bola. */
 async function tables() {
-  const all = (await q(`select tablename t from pg_tables where schemaname='public'`)).map(r => r.t).filter(t => !SKIP.has(t)), deps = await q(`select distinct conrelid::regclass::text c, confrelid::regclass::text p from pg_constraint where contype='f' and conrelid<>confrelid and connamespace='public'::regnamespace`);
+  const all = (await q(`select tablename t from pg_tables where schemaname='public' and not exists(select 1 from pg_depend d where d.objid=format('%I.%I',schemaname,tablename)::regclass and d.deptype='e')`)).map(r => r.t).filter(t => !SKIP.has(t)), deps = await q(`select distinct conrelid::regclass::text c, confrelid::regclass::text p from pg_constraint where contype='f' and conrelid<>confrelid and connamespace='public'::regnamespace`);
   const out = [], left = new Set(all);
   while (left.size) { const free = [...left].filter(t => !deps.some(d => d.c === t && left.has(d.p))).sort(); if (!free.length) throw new Error('Jadvallar aylanma bogʻlangan'); for (const t of free) { out.push(t); left.delete(t); } }
   return out;
