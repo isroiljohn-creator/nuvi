@@ -66,3 +66,9 @@ test('API kalit', async () => {
   const r = await a.post('/api/v1/leads', { name: 'API lid', phone: '905559999' }, { authorization: 'Bearer ' + k, 'x-nuvi': '' }); assert.equal(r.s, 200);
   assert.equal((await a.get('/api/v1/leads?search=API', { authorization: 'Bearer ' + k })).d[0].source, 'api');
 });
+
+test('birinchi kirish: bot va SMS yoʻq boʻlsa, asoschi kodi faqat jurnalda', async () => {
+  const { startLogin, verifyLogin } = await import('../server/auth.js'), was = process.env.DEV_LOGIN, log = console.log, out = []; for (const k of ['tg', 'sms']) await t.q('delete from integrations where key=$1', [k]);
+  delete process.env.DEV_LOGIN; console.log = x => out.push(x);
+  try { assert.deepEqual(await startLogin('900000001'), { sent: 'log' }); const [w] = await t.q(`select phone from users where role='seller' and active limit 1`); await assert.rejects(startLogin(w.phone), /ulanmagan/); assert.equal(out.length, 1); assert.ok((await verifyLogin('900000001', out[0].match(/\d{6}/)[0])).token); } finally { process.env.DEV_LOGIN = was; console.log = log; }
+});

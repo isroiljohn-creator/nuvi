@@ -16,6 +16,8 @@ npm start      # http://localhost:3000
 
 ## Birinchi kirish (production)
 
+Telegram yoki SMS ulanmaguncha asoschi saytda raqamini yozadi, kod esa server jurnalida chiqadi (Railway: nuvi → Logs). Boshqalar bot yoki SMS ulangandan keyin kiradi.
+
 `FOUNDER_PHONE` bilan asoschi yaratiladi. Telegram yoki SMS hali ulanmagan, shuning uchun birinchi kodni serverda oling:
 
 ```bash
