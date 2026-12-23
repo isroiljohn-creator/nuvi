@@ -25,11 +25,12 @@ export async function lessonFor(user, id) {
   const e = need((await myEnrollments(user.id)).find(x => x.course_id === l.course_id), 'Bu kurs sizda yoʻq', 403);
   const all = await courseLessons(l.course_id), i = all.findIndex(x => x.id === id), a = await enrollmentAccess(e.id);
   if (i >= a.open) throw Object.assign(new Err('Bu dars yopiq', 402), { extra: { enrollment_id: e.id, left: Math.max(0, e.price - e.paid) } });
-  return { ...l, n: i + 1, next: i + 1 < a.open ? all[i + 1].id : null, enrollment_id: e.id };
+  const module = { title: all[i].module_title, lessons: all.map((x, j) => ({ id: x.id, n: j + 1, title: x.title, open: j < a.open, module: x.module })).filter(x => x.module === all[i].module) };
+  return { ...l, module, n: i + 1, next: i + 1 < a.open ? all[i + 1].id : null, enrollment_id: e.id };
 }
 export async function lessonView(user, id) {
   const l = await lessonFor(user, id);
-  return { id: l.id, n: l.n, title: l.title, minutes: l.minutes, notes: l.notes, task: !!l.task, video: l.video?.provider || null, next: l.next,
+  return { id: l.id, n: l.n, title: l.title, minutes: l.minutes, notes: l.notes, module: l.module, task: !!l.task, video: l.video?.provider || null, next: l.next,
     quiz: l.quiz ? { q: l.quiz.q, options: l.quiz.options } : null, done: !!await one('select 1 from progress where user_id=$1 and lesson_id=$2', [user.id, id]),
     ai: await ai.aiOn(), wm: (await setting('protect')).wm ? `${user.name}, +${user.phone}` : null };
 }
@@ -93,7 +94,7 @@ export async function ranking(user) {
   const total = (await one('select count(*)::int n from enrollments e join modules m on m.course_id=e.course_id join lessons l on l.module_id=m.id where e.user_id=$1 and l.published', [user.id])).n;
   const days = (await q(`select distinct (created_at at time zone 'Asia/Tashkent')::date::text d from points where user_id=$1 order by 1`, [user.id])).map(r => Date.parse(r.d) / 864e5);
   let best = 0, run = 0; days.forEach((x, j) => { run = x - days[j - 1] === 1 ? run + 1 : 1; best = Math.max(best, run); });
-  return { place: i + 1, top: top.map(r => ({ n: r.n, name: r.id === user.id ? 'Siz' : r.name, xp: r.xp, me: r.id === user.id })), week, badges: [['Birinchi qadam', d >= 1], ['3 kun ketma-ket', best >= 3], ['10 ta dars', d >= 10], ['Kurs tugadi', total > 0 && d >= total]] };
+  return { place: i + 1, top: top.map(r => ({ n: r.n, name: r.id === user.id ? 'Siz' : r.name, xp: r.xp, me: r.id === user.id })), week, badges: [['Birinchi qadam', d >= 1], ['3 kun ketma-ket', best >= 3, `${Math.min(best, 3)} / 3`], ['10 ta dars', d >= 10, `${Math.min(d, 10)} / 10`], ['Kurs tugadi', total > 0 && d >= total, `${d} / ${total}`]] };
 }
 export async function tutor(user, id, question) {
   const l = await lessonFor(user, id); question = need(str(question, 2000), 'Savol yozing');
@@ -123,7 +124,7 @@ export async function grade(actor, id, { status, feedback }) {
   const t = await one('select title from lessons where id=$1', [s.lesson_id]);
   await notify(s.user_id, status === 'ok' ? `«${t.title}» vazifangiz qabul qilindi.` : `«${t.title}» vazifasini qayta ishlang: ${str(feedback)}`);
 }
-export const questions = () => q(`select x.id,x.body,u.name,l.title from questions x join users u on u.id=x.user_id left join lessons l on l.id=x.lesson_id where x.answer is null order by x.id`);
+export const questions = () => q(`select x.id,x.body,x.created_at,u.name,l.title from questions x join users u on u.id=x.user_id left join lessons l on l.id=x.lesson_id where x.answer is null order by x.id`);
 export async function answer(actor, id, body) {
   const x = need(await one('update questions set answer=$2,answered_by=$3,answered_at=now() where id=$1 and answer is null returning user_id', [id, need(str(body), 'Javob yozing'), actor.id]), 'Allaqachon javob berilgan', 404);
   await notify(x.user_id, 'Kurator javobi: ' + str(body));

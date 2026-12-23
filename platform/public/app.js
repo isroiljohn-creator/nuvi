@@ -30,6 +30,11 @@ const get=p=>api('GET',p),post=(p,b={})=>api('POST',p,b),patch=(p,b)=>api('PATCH
 const V={};// view → [yuklash, chizish]
 const head=(t,r='')=>`<div class="head"><h1>${t}</h1>${r}</div>`;
 const page=(h,w='')=>`<div class="page ${w}">${h}</div>`;
+/** Keng ekranda ustunli jadval, telefonda oddiy qator. cells: [html, faqatKeng?] */
+const table=(cols,heads,rows)=>`<div class="tb" style="--c:${cols}"><div class="th" aria-hidden="true">${heads.map(h=>`<span>${h}</span>`).join('')}<span></span></div><ul>${rows.map(r=>`<li><button class="tr" data-a="${r.a}" data-v="${esc(r.v)}">${r.cells.map(c=>Array.isArray(c)?`<span class="hm">${c[0]}</span>`:`<span>${c}</span>`).join('')}${ic('next')}</button></li>`).join('')}</ul></div>`;
+const who=(n,sub='')=>`<span class="who">${av(n)}<span><b>${esc(n)}</b>${sub?`<small class="om">${sub}</small>`:''}</span></span>`;
+const meter=(x,n,t='')=>`<span class="mt"><span class="bar"><i style="width:${n?Math.min(100,x/n*100):0}%"></i></span><small>${t}</small></span>`;
+const delta=(x,p)=>{if(!p)return'';const d=Math.round((x-p)/p*100);return `<span class="${d<0?'bad':d>0?'ok':'dim'}">${d>0?'+':''}${d}%</span> <span data-tip="Oʻtgan oyning shu kunigacha boʻlgan qismi bilan solishtirildi">oʻtgan oyga nisbatan</span>`};
 const split=(a,b,c='')=>`<div class="split ${c}"><div>${a}</div><div>${b}</div></div>`;
 const back=(h,t)=>`<a class="back" href="#${h}">${ic('back')}${t}</a>`;
 const empty=(t,b='')=>`<div class="now"><p class="dim">${t}</p>${b}</div>`;
@@ -46,13 +51,13 @@ const refreshMe=async()=>{ME=await get('/me');side()};
 let seq=0;
 /** Sahifani yuklab chizadi. keep: joyida yangilash. */
 async function load(keep){const n=++seq,v=V[S.view+(S.arg&&V[S.view+'/']?'/':'')]||V[S.view];
- if(!keep)$('#main').innerHTML='<div class="load">Yuklanmoqda</div>';
- try{const d=await v[0]();if(n!==seq)return;D=d;draw(keep)}catch(e){if(n===seq&&ME.user)$('#main').innerHTML=page(empty(esc(e.message),`<button class="btn" data-a="reload">Qayta urinish</button>`))}}
-function draw(keep){const v=V[S.view+(S.arg&&V[S.view+'/']?'/':'')]||V[S.view],y=scrollY,kx=$('.kan')?.scrollLeft||0,h=$('#main').scrollTop;$('#main').innerHTML=v[1](D);if($('.kan'))$('.kan').scrollLeft=kx;scrollTo(0,keep?y:0);document.querySelectorAll('.msgs').forEach(m=>m.scrollTop=m.scrollHeight)}
+ const sk=keep?0:setTimeout(()=>{if(n===seq)$('#main').innerHTML='<div class="page load" role="status" aria-label="Yuklanmoqda"><i></i><i></i><i></i><i></i></div>'},150);if(!keep)$('#main').dataset.busy=1;
+ try{const d=await v[0]();clearTimeout(sk);if(n!==seq)return;delete $('#main').dataset.busy;D=d;draw(keep)}catch(e){clearTimeout(sk);if(n===seq)delete $('#main').dataset.busy;if(n===seq&&ME.user)$('#main').innerHTML=page(empty(esc(e.message),`<button class="btn" data-a="reload">Qayta urinish</button>`))}}
+function draw(keep){const v=V[S.view+(S.arg&&V[S.view+'/']?'/':'')]||V[S.view],y=scrollY,kx=$('.kan')?.scrollLeft||0,h=$('#main').scrollTop;$('#main').innerHTML=v[1](D);if($('.kan'))$('.kan').scrollLeft=kx;scrollTo(0,keep?y:0);document.querySelectorAll('.msgs').forEach(m=>m.scrollTop=m.scrollHeight);if(S.focusQ&&$('#q')){S.focusQ=0;$('#q').focus()}}
 const T=$('#toast');for(const d of document.querySelectorAll('dialog'))d.addEventListener('close',()=>document.body.append(T));
 // Xabar har doim eng ustki oynada tursin: oyna qayta chizilsa ham yoʻqolmaydi
 const liftToast=()=>($('#modal[open]')||$('#drawer[open]')||document.body).append(T);
-let tt;function toast(t){setTimeout(liftToast);T.innerHTML=`<div>${esc(t)}</div>`;clearTimeout(tt);tt=setTimeout(()=>T.innerHTML='',4500)}
+let tt,undo=null;function toast(t,back){undo=back||null;setTimeout(liftToast);T.innerHTML=`<div>${esc(t)}${back?'<button data-a="undo">Qaytarish</button>':''}</div>`;clearTimeout(tt);tt=setTimeout(()=>{T.innerHTML='';undo=null},back?8000:4500)}
 const modal=h=>{$('#modal').innerHTML=h+`<button class="mx" data-a="mclose" aria-label="Yopish">${ic('x')}</button>`;if(!$('#modal').open)$('#modal').showModal();liftToast()};
 const shut=()=>$('#modal').close();
 const go=h=>{if(location.hash==='#'+h)route();else location.hash=h};

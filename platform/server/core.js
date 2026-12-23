@@ -164,7 +164,9 @@ export async function deleteLead(actor, id) {
   await q('delete from leads where id=$1', [id]); await audit(actor, 'lid_ochirish', l.name);
 }
 export async function today(actor) {
-  return (await listLeads(actor)).filter(l => !['won', 'lost'].includes(l.kind) && (l.waiting_since || l.late || (l.next_at && new Date(l.next_at) < endOfDay())))
+  const last = Object.fromEntries((await q(`select distinct on (m.lead_id) m.lead_id, m.body from messages m join leads l on l.id=m.lead_id where m.dir='in' and l.waiting_since is not null and ($1::int is null or l.owner_id=$1) order by m.lead_id, m.id desc`, [mine(actor)])).map(r => [r.lead_id, r.body]));
+  const can = new Set((await q(`select lead_id from lead_channels where channel in ('tg','ig','email')`)).map(r => r.lead_id));
+  return (await listLeads(actor)).map(l => ({ ...l, last: last[l.id] || null, can: can.has(l.id) })).filter(l => !['won', 'lost'].includes(l.kind) && (l.waiting_since || l.late || (l.next_at && new Date(l.next_at) < endOfDay())))
     .sort((a, b) => rank(a) - rank(b) || new Date(a.waiting_since || a.next_at || 0) - new Date(b.waiting_since || b.next_at || 0));
 }
 const rank = l => l.waiting_since ? 0 : l.late ? 1 : 2;
@@ -280,7 +282,7 @@ export async function setOverride(actor, enrollment_id, v) {
   return enrollmentAccess(enrollment_id);
 }
 export async function debts() {
-  return (await q(`select * from (${ENR}) x where paid<price order by due_at nulls last`)).map(e => ({ id: e.id, lead_id: e.lead_id, name: e.name, course: e.course, left: e.price - e.paid, late: e.due_at ? Math.max(0, Math.floor((Date.now() - new Date(e.due_at)) / 864e5)) : 0 })).sort((a, b) => b.late - a.late);
+  return (await q(`select * from (${ENR}) x where paid<price order by due_at nulls last`)).map(e => ({ id: e.id, lead_id: e.lead_id, name: e.name, course: e.course, paid: e.paid, price: e.price, due_at: e.due_at, left: e.price - e.paid, late: e.due_at ? Math.max(0, Math.floor((Date.now() - new Date(e.due_at)) / 864e5)) : 0 })).sort((a, b) => b.late - a.late);
 }
 export async function students() {
   const rows = await q(`select x.*, (select count(*) from progress p join lessons l on l.id=p.lesson_id join modules m on m.id=l.module_id where p.user_id=x.user_id and m.course_id=x.course_id and l.published)::int done from (${ENR}) x order by x.last_seen nulls first, x.name`);
@@ -295,7 +297,16 @@ export async function report() {
     and floor((extract(day from p.created_at at time zone 'Asia/Tashkent')-1)/7)=g group by g order by g`);
   const sources = await q(`select coalesce(l.source,'manual') source, count(*)::int n from enrollments e left join leads l on l.id=e.lead_id where e.created_at>=${MONTH} and exists(select 1 from payments p where p.enrollment_id=e.id and refunded_at is null) group by 1 order by 2 desc`);
   const leads = (await one(`select count(*)::int n from leads where created_at>=${MONTH}`)).n;
-  return { revenue: weeks.reduce((a, w) => a + w.sum, 0), sales: sources.reduce((a, s) => a + s.n, 0), leads, weeks: weeks.map(w => w.sum), sources: sources.map(s => ({ name: SOURCES[s.source] || s.source, n: s.n })) };
+  // Oʻtgan oyning shu kunigacha boʻlgan qismi bilan solishtiramiz
+  const P0 = `((${MONTH}) - interval '1 month')`, P1 = `least(now() - interval '1 month', ${MONTH})`;
+  const prev = await one(`select (select coalesce(sum(amount),0) from payments where refunded_at is null and created_at>=${P0} and created_at<${P1}) revenue,
+    (select count(*)::int from enrollments e where created_at>=${P0} and created_at<${P1} and exists(select 1 from payments p where p.enrollment_id=e.id and refunded_at is null)) sales,
+    (select count(*)::int from leads where created_at>=${P0} and created_at<${P1}) leads`);
+  const sellers = await q(`select u.name, (select count(*)::int from leads l where l.owner_id=u.id and l.created_at>=${MONTH}) leads, (select count(*)::int from calls c where c.user_id=u.id and c.created_at>=${MONTH}) calls,
+    (select coalesce(sum(p.amount),0) from payments p join enrollments e on e.id=p.enrollment_id join leads l on l.id=e.lead_id where l.owner_id=u.id and p.refunded_at is null and p.created_at>=${MONTH}) revenue
+    from users u where u.role='seller' and u.active order by revenue desc, u.name`);
+  const week = Math.floor((new Date(Date.now() + 18e6).getUTCDate() - 1) / 7);
+  return { prev, sellers, week, revenue: weeks.reduce((a, w) => a + w.sum, 0), sales: sources.reduce((a, s) => a + s.n, 0), leads, weeks: weeks.map(w => w.sum), sources: sources.map(s => ({ name: SOURCES[s.source] || s.source, n: s.n })) };
 }
 export async function overview() {
   const r = await report(), plan = (await setting('plan')).month;

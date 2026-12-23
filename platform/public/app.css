@@ -51,7 +51,7 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 .av{width:40px;height:40px;border-radius:50%;background:var(--pan);display:grid;place-items:center;font:500 14px Inter;flex:none}
 .prof .av,.av.d{background:var(--ink);color:var(--bg)}
 main{padding:32px clamp(16px,3vw,48px) 48px}
-.page{max-width:960px;margin:0 auto}.page.wide{max-width:1200px}.page.slim{max-width:640px}
+.page,.page.wide{max-width:1200px;margin:0 auto}.page.slim{max-width:640px}
 .head{display:flex;gap:16px;align-items:center;justify-content:space-between;margin-bottom:24px;flex-wrap:wrap}
 .back{display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--dim);text-decoration:none;font-weight:500;margin:-16px 0 12px -4px;border:0;background:none;padding:0 4px}.back:hover{color:var(--ink)}
 .gap{margin-top:32px}.gap>h2,.lbl{margin-bottom:12px}
@@ -181,3 +181,33 @@ h1{font-size:26px}.now{padding:32px 16px}.now h2{font-size:26px}.gap{margin-top:
 a{color:var(--acc)}#nav a,.pop a,.back,.ln,.btn{color:inherit}#nav a{color:var(--dim)}#nav a[aria-current]{color:var(--ink)}.back{color:var(--dim)}.btn.p{color:var(--onbtn)}.btn.t{color:var(--acc)}.cont .btn{color:#121212}
 section>h2{margin-bottom:12px}.hb{align-items:center}li.ln>.sel{flex:none;min-width:176px}
 @media(max-width:900px){#nav a[aria-current]{color:var(--acc)}}
+
+/* --- jadval: ism va holat yonma-yon --- */
+.th,.tr{display:grid;grid-template-columns:var(--c) 20px;gap:16px;align-items:center}.still .th,.still .tr{grid-template-columns:var(--c)}
+.th{font-size:14px;color:var(--dim);padding:8px;border-bottom:1px solid var(--ink)}.tb li{border-bottom:1px solid var(--line)}.tb li:last-child{border:0}
+.tr{width:100%;min-height:64px;padding:8px;border:0;background:none;text-align:left;font-variant-numeric:tabular-nums}button.tr:hover{background:var(--pan)}.tr>svg.i{width:18px;color:var(--dim)}.still .tr{min-height:48px}
+.who{display:flex;align-items:center;gap:12px}.who>span:nth-child(2){flex:1}.who small{display:block}.om{display:none!important}.mt{display:flex;align-items:center;gap:12px}.mt .bar{flex:1;max-width:160px}.mt small:empty{display:none}
+.figs{margin-bottom:32px;gap:24px;align-items:start}.figs.four{grid-template-columns:repeat(4,minmax(0,1fr))}.figs.two{grid-template-columns:repeat(2,minmax(0,1fr));max-width:720px}.figs small{margin:0}.figs>div{border-left:1px solid var(--line);padding-left:24px}.figs>div:first-child{border:0;padding:0}.figs .mt{margin-top:8px}
+.split+section{margin-top:32px}
+/* --- Bugun --- */
+.now.one{text-align:left;justify-items:stretch;gap:16px;padding:24px}.now.one .row{margin:0;justify-content:flex-start}.now.one .av{width:48px;height:48px;font-size:16px;margin:0}.who.big b{font:500 20px/26px var(--h)}.who .end{color:var(--dim);font-size:14px;white-space:nowrap}.who .end.bad{color:var(--bad)}.right{margin-left:auto}
+.say{background:var(--sel);border-radius:16px;padding:16px;white-space:pre-line;overflow-wrap:anywhere}.now textarea{background:var(--bg)}
+.card b{display:flex;justify-content:space-between;gap:8px}.card b svg.i{width:16px;height:16px;color:var(--dim)}
+.end.wait{color:var(--ink)}.end i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--acc);margin-left:8px}.inbox .ln .end{font-size:14px;align-self:start}
+/* --- dars: shu modul --- */
+.mini{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.mini a,.mini span{display:flex;gap:12px;align-items:center;min-height:56px;padding:8px 16px;border-radius:12px;background:var(--pan);color:inherit;text-decoration:none}.mini a:hover{background:var(--line)}.mini .on{background:var(--sel);font-weight:500}.mini span{color:var(--dim)}.mini svg.i{margin-left:auto;width:18px}
+.bdg li{gap:4px}.bdg svg{margin-bottom:4px}
+/* --- yuklanish --- */
+.page.load{display:grid;gap:12px;height:auto;place-items:stretch;align-content:start}.load i{display:block;height:64px;border-radius:12px;background:var(--pan);animation:pulse 1.2s ease-in-out infinite alternate}.load i:first-child{height:40px;width:240px;margin-bottom:12px}@keyframes pulse{to{background:var(--line)}}
+#toast div{display:flex;align-items:center;gap:16px}#toast button{pointer-events:auto;border:0;background:none;color:#2EA8FF;font-weight:500;min-height:44px;margin:-8px 0;padding:0 4px}
+.quote{padding:16px 24px}code.quote{padding:12px 16px}
+@media(max-width:1180px){.figs.four{grid-template-columns:repeat(2,minmax(0,1fr))}.figs.four>div:nth-child(3){border:0;padding:0}.mini{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:900px){.tb:not(.still) .th,.hm{display:none}.tb:not(.still) .tr{display:flex}.tb:not(.still) .tr>span:first-child{flex:1}.tb:not(.still) .tr>span{white-space:nowrap}.tb:not(.still) .tr>span:first-child{white-space:normal}.om{display:block!important}.tb:not(.still) .tr>span:not(:first-child){font-size:14px;color:var(--dim)}}
+@media(max-width:760px){h1{font-size:26px;line-height:32px}.num{font-size:26px;line-height:32px}.mini{grid-template-columns:minmax(0,1fr)}.figs{gap:16px}.figs>div{padding-left:16px}.who.big{flex-wrap:wrap}}
+@media(max-width:560px){.figs:not(.four){grid-template-columns:repeat(2,minmax(0,1fr))}.figs:not(.four)>div:nth-child(3){border:0;padding:0}}
+.ln .end,.ev,label.f,.vl small{line-height:21px}.ln small{line-height:21px}
+/* matn sarlavha bilan bir chiziqda, bosiladigan yuza kengroq */
+.rows>li>.ln,.tb li>button.tr{margin-inline:-8px;width:calc(100% + 16px)}.box .rows>li>.ln{margin-inline:-12px;width:calc(100% + 24px);padding-inline:12px}.th,.still .tr{padding-inline:0}.mod summary,.mod .ln{padding-inline:0}
+.bdg li{align-content:start}.bdg span,.bdg small{line-height:21px}
+@media(max-width:760px){.now.one .right{margin-left:0}.still .th,.still .tr{gap:8px}.rows>li>.ln,.tb li>button.tr{padding-inline:8px}}
+.rank .ln{padding-inline:12px}

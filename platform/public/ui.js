@@ -32,13 +32,14 @@ function date(s){if(s._ui)return;s._ui=1;s.type='hidden';const name=s.getAttribu
  p.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();const t=e.target.closest('button');if(!t)return;if(t.dataset.m){m+=+t.dataset.m;if(m<0){m=11;y--}if(m>11){m=0;y++}draw();p.querySelector(`[data-m="${t.dataset.m}"]`).focus();return}s.value=t.dataset.d;sync();p.hidePopover();b.focus();s.dispatchEvent(new Event('change',{bubbles:true}))});
  p.addEventListener('keydown',e=>{const k={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7}[e.key],c=document.activeElement;if(!k||!c.closest('.cg'))return;e.preventDefault();const L=[...p.querySelectorAll('.cg [data-d]')];L[L.indexOf(c)+k]?.focus()});
  sync()}
-function file(i){if(i._ui)return;i._ui=1;const w=document.createElement('span');w.className='file';i.before(w);w.append(i);i.style.cssText='';w.insertAdjacentHTML('beforeend',`${ic('plus')}<span>Fayl tanlang</span>`);i.addEventListener('change',()=>w.lastChild.textContent=i.files[0]?.name||'Fayl tanlang')}
+function file(i){if(i._ui)return;i._ui=1;const w=document.createElement('span');w.className='file';if(!i.getAttribute('aria-label'))i.setAttribute('aria-label','Fayl tanlang');i.before(w);w.append(i);w.insertAdjacentHTML('beforeend',`${ic('plus')}<span>Fayl tanlang</span>`);i.addEventListener('change',()=>w.lastChild.textContent=i.files[0]?.name||'Fayl tanlang')}
 const scan=()=>{document.querySelectorAll('input[data-date]').forEach(date);document.querySelectorAll('select').forEach(select);document.querySelectorAll('input[type=file]').forEach(file)};
 new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});
 // summa: 2 400 000
 const spaced=v=>v.replace(/\D/g,'').replace(/^0+/,'').replace(/\B(?=(\d{3})+$)/g,' ');
 window.digits=v=>+String(v).replace(/\D/g,'');window.spaced=n=>spaced(String(n));
 document.addEventListener('input',e=>{const t=e.target;if(t.dataset.sum!=null){const n=t.value.slice(0,t.selectionStart).replace(/\D/g,'').length;t.value=spaced(t.value);let i=0,k=0;while(k<n&&i<t.value.length)if(/\d/.test(t.value[i++]))k++;t.setSelectionRange(i,i)}clear(t)});
+document.addEventListener('focusout',e=>{const t=e.target;if(t.type!=='tel')return;const d=t.value.replace(/\D/g,''),n=d.length===9?'998'+d:d;if(/^998\d{9}$/.test(n))t.value=n.replace(/^998(\d\d)(\d{3})(\d\d)(\d\d)$/,'+998 $1 $2 $3 $4')});
 // xatolar
 const clear=t=>{if(t.getAttribute('aria-invalid')){t.removeAttribute('aria-invalid');t.removeAttribute('aria-describedby');document.getElementById(t.id+'-e')?.remove()}};
 window.valid=f=>{let bad;for(const t of f.querySelectorAll('[required],[data-sum]')){clear(t);const v=t.value.trim();let m='';if(!v)m='Toʻldiring';else if(t.type==='tel'&&digits(v).toString().length<9)m='Raqam toʻliq emas';else if(t.dataset.sum!=null&&(digits(v)<1000||digits(v)>+t.dataset.max))m=`1 000 dan ${spaced(t.dataset.max)} gacha`;

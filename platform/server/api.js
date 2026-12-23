@@ -64,7 +64,7 @@ api.post('/leads/:id/payment', crm, h(req => core.addPayment(req.user, id(req), 
 api.post('/leads/:id/call', crm, h(async req => { const l = await core.getLead(req.user, id(req)); need(l.phone, 'Telefon raqami yoʻq'); return { phone: l.phone, pbx: await pbxCall(req.user.ext, l.phone) }; }));
 api.post('/leads/:id/call-result', crm, h(req => core.callResult(req.user, id(req), req.body)));
 api.post('/leads/:id/suggest', crm, limit(60), h(async req => { const d = await core.leadThread(req.user, id(req)); return ai.suggest({ lead: d.lead, courses: await q('select title,price from courses where published'), log: d.log.filter(m => m.t === 'msg' && m.dir !== 'sys').slice(-20) }); }));
-api.get('/chats', crm, h(req => q(`select l.id,l.name,l.waiting_since,m.channel,m.body,m.created_at from leads l join lateral (select * from messages where lead_id=l.id and dir<>'sys' order by id desc limit 1) m on true where ($1::int is null or l.owner_id=$1) order by m.id desc limit 200`, [req.user.role === 'seller' ? req.user.id : null])));
+api.get('/chats', crm, h(req => q(`select l.id,l.name,l.waiting_since,m.channel,m.body,m.created_at from leads l join lateral (select * from messages where lead_id=l.id and dir<>'sys' order by id desc limit 1) m on true where ($1::int is null or l.owner_id=$1) order by m.created_at desc, m.id desc limit 200`, [req.user.role === 'seller' ? req.user.id : null])));
 api.get('/calls', crm, h(req => core.listCalls(req.user)));
 api.get('/calls/:id/audio', crm, async (req, res) => {
   const c = need(await one('select c.record_url from calls c join leads l on l.id=c.lead_id where c.id=$1 and ($2::int is null or l.owner_id=$2)', [id(req), req.user.role === 'seller' ? req.user.id : null]), 'Topilmadi', 404);
