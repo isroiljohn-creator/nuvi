@@ -1,0 +1,365 @@
+// Biznes qoidalari. HTTP ham, MCP ham faqat shu yerdagi funksiyalarni chaqiradi.
+import { q, one, tx } from './db.js';
+import { Err, need, phone, som, str } from './util.js';
+import { access, RULES } from './access.js';
+import { emit } from './events.js';
+
+export const SOURCES = { ig: 'Instagram', tg: 'Telegram', web: 'Sayt', email: 'Email', api: 'API', tel: 'Telefon', manual: 'Qoʻlda' };
+const DEFAULTS = {
+  rules: RULES, plan: { month: 0 }, protect: { wm: true, one: true }, tutor: { only: true, hint: true },
+  tools: { read: 'auto', write: 'ask', access: 'ask', del: 'off' },
+};
+export async function setting(key) { return { ...DEFAULTS[key], ...(await one('select value from settings where key=$1', [key]))?.value }; }
+export async function saveSetting(key, patch, actor) {
+  need(DEFAULTS[key], 'Bunday sozlama yoʻq');
+  const v = await setting(key);
+  for (const [k, x] of Object.entries(patch)) {
+    need(k in DEFAULTS[key], 'Bunday sozlama yoʻq');
+    if (typeof x !== typeof DEFAULTS[key][k]) throw new Err('Qiymat notoʻgʻri');
+    if (typeof x === 'number' && (!Number.isInteger(x) || x < 0)) throw new Err('Musbat son kiriting');
+    if (key === 'tools' && !['auto', 'ask', 'off'].includes(x)) throw new Err('Qiymat notoʻgʻri');
+    if (k === 'mode' && !['ulush', 'toliq'].includes(x)) throw new Err('Qiymat notoʻgʻri');
+    v[k] = x;
+  }
+  await q('insert into settings values($1,$2) on conflict(key) do update set value=$2', [key, v]);
+  await audit(actor, 'sozlama', key + ': ' + JSON.stringify(patch));
+  return v;
+}
+export const audit = (actor, action, detail) => q('insert into audit(user_id,via,action,detail) values($1,$2,$3,$4)', [actor?.id ?? null, actor?.via || 'web', action, detail]);
+
+/* ---------- Lidlar ---------- */
+const PAID = `(select coalesce(sum(amount),0) from payments p where p.enrollment_id=e.id and refunded_at is null)`;
+const LEAD = `select l.*, s.name stage, s.kind, s.pipeline_id, co.name company, c.title course, coalesce(e.price,c.price) price, u.name owner, e.id enrollment_id, e.due_at, ${PAID} paid
+  from leads l join stages s on s.id=l.stage_id left join companies co on co.id=l.company_id left join courses c on c.id=l.course_id left join users u on u.id=l.owner_id
+  left join enrollments e on e.user_id=l.user_id and e.course_id=l.course_id`;
+const shape = l => ({ ...l, late: l.enrollment_id && l.paid < l.price && l.due_at ? Math.max(0, Math.floor((Date.now() - new Date(l.due_at)) / 864e5)) : 0 });
+const mine = a => a.role === 'seller' ? a.id : null;
+
+export async function listLeads(actor, { search = '', owner = null, stage_id = null, pipeline_id = null, tag = null, company_id = null } = {}) {
+  const s = '%' + search.replace(/[%_\\]/g, '\\$&') + '%';
+  return (await q(`${LEAD} where ($1::int is null or l.owner_id=$1) and ($2::int is null or l.owner_id=$2) and ($3::int is null or l.stage_id=$3)
+    and ($6::int is null or s.pipeline_id=$6) and ($7::text is null or $7=any(l.tags)) and ($8::int is null or l.company_id=$8)
+    and (l.name ilike $4 or l.email ilike $4 or coalesce(l.phone,'') like $5) order by l.waiting_since nulls last, l.next_at nulls last, l.id desc limit 1000`,
+  [mine(actor), owner, stage_id, s, '%' + (search.replace(/\D/g, '') || (search ? '~' : '')) + '%', pipeline_id, tag, company_id])).map(shape);
+}
+export async function getLead(actor, id) {
+  const l = await one(`${LEAD} where l.id=$1 and ($2::int is null or l.owner_id=$2)`, [id, mine(actor)]);
+  return shape(need(l, 'Lid topilmadi', 404));
+}
+export async function leadThread(actor, id) {
+  const lead = await getLead(actor, id);
+  const msgs = await q('select id,channel,dir,body,created_at from messages where lead_id=$1 order by id desc limit 300', [id]);
+  const calls = await q('select id,dir,missed,seconds,result,record_url is not null rec,created_at from calls where lead_id=$1 order by id desc limit 100', [id]);
+  const log = [...msgs.map(m => ({ t: 'msg', ...m })), ...calls.map(c => ({ t: 'call', ...c }))].sort((a, b) => a.created_at - b.created_at);
+  return { lead, log, access: lead.enrollment_id ? await enrollmentAccess(lead.enrollment_id) : null };
+}
+const nextSeller = async () => (await one(`update users set last_assigned=now() where id=(select id from users where role='seller' and active order by last_assigned nulls first, id limit 1 for update skip locked) returning id`))?.id ?? null;
+export async function createLead(actor, { name, phone: p, email = null, course_id = null, source = 'manual', owner_id, pipeline_id }) {
+  const ph = p ? phone(p) : null;
+  return tx(async () => {
+    if (ph) {
+      const old = await one('select id,owner_id from leads where phone=$1', [ph]);
+      if (old && actor) throw new Err('Bu raqam bazada bor');
+      if (old) return { id: old.id, old: true };
+    }
+    const owner = owner_id ?? (actor?.role === 'seller' ? actor.id : await nextSeller());
+    const stage = need(await one(`select s.id from stages s join pipelines p on p.id=s.pipeline_id where s.kind='open' and ($1::int is null or p.id=$1) order by p.position,p.id,s.position,s.id limit 1`, [pipeline_id ?? null]), 'Voronka topilmadi');
+    const r = await one('insert into leads(name,phone,email,course_id,source,owner_id,stage_id,waiting_since) values($1,$2,$3,$4,$5,$6,$7,now()) returning id',
+      [str(name, 120) || 'Nomsiz', ph, email && str(email, 200).toLowerCase(), course_id, source, owner, stage.id]);
+    await emit('created', r.id);
+    if (actor) await audit(actor, 'lid_yaratish', str(name, 120));
+    return r;
+  });
+}
+export async function updateLead(actor, id, patch) {
+  return tx(async () => {
+    const l = await getLead(actor, id);
+    if (patch.name !== undefined) await q('update leads set name=$2 where id=$1', [id, need(str(patch.name, 120), 'Ism kiriting')]);
+    if (patch.course_id !== undefined) {
+      need(await one('select 1 from courses where id=$1', [patch.course_id]), 'Kurs topilmadi');
+      if (l.enrollment_id && patch.course_id !== l.course_id) throw new Err('Toʻlov qilgan lidning kursi oʻzgarmaydi');
+      await q('update leads set course_id=$2 where id=$1', [id, patch.course_id]);
+    }
+    if (patch.owner_id !== undefined) {
+      if (actor.role !== 'founder') throw new Err('Ruxsat yoʻq', 403);
+      need(await one(`select 1 from users where id=$1 and role in ('seller','founder') and active`, [patch.owner_id]), 'Sotuvchi topilmadi');
+      await q('update leads set owner_id=$2 where id=$1', [id, patch.owner_id]);
+    }
+    if (patch.stage_id !== undefined) {
+      const st = need(await one('select * from stages where id=$1', [patch.stage_id]), 'Bosqich topilmadi');
+      if (st.kind === 'won' && l.price && l.paid < l.price) throw new Err('Avval toʻlovni kiriting');
+      await moveStage(id, st.id);
+    }
+    if (patch.email !== undefined) {
+      const e = str(patch.email, 200).toLowerCase();
+      if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new Err('Email notoʻgʻri');
+      await q('update leads set email=$2 where id=$1', [id, e || null]);
+      await q(`delete from lead_channels where lead_id=$1 and channel='email'`, [id]);
+      if (e) await q(`insert into lead_channels values('email',$1,$2) on conflict do nothing`, [e, id]);
+    }
+    if (patch.tags !== undefined) {
+      if (!Array.isArray(patch.tags)) throw new Err('Teglar notoʻgʻri');
+      await q('update leads set tags=$2 where id=$1', [id, [...new Set(patch.tags.map(t => str(t, 40)).filter(Boolean))].slice(0, 20)]);
+    }
+    if (patch.company !== undefined) {
+      const n = str(patch.company, 200);
+      const c = n && (await one('select id from companies where lower(name)=lower($1)', [n]) || await one('insert into companies(name) values($1) returning id', [n]));
+      await q('update leads set company_id=$2 where id=$1', [id, c ? c.id : null]);
+    }
+    if (patch.fields !== undefined) await q('update leads set fields=fields||$2 where id=$1', [id, await cleanFields(patch.fields)]);
+    if (patch.next_at !== undefined) {
+      const d = patch.next_at === null ? null : new Date(patch.next_at);
+      if (d && isNaN(d)) throw new Err('Vaqt notoʻgʻri');
+      await q('update leads set next_at=$2, waiting_since=null where id=$1', [id, d]);
+    }
+    if (patch.phone !== undefined) return setPhone(id, phone(patch.phone));
+    await audit(actor, 'lid_yangilash', `#${id} ${JSON.stringify(patch)}`);
+    return id;
+  });
+}
+export async function moveStage(id, stage_id) {
+  if (await one('update leads set stage_id=$2 where id=$1 and stage_id<>$2 returning id', [id, stage_id])) await emit('stage', id);
+}
+/** Shu voronkadagi kerakli turdagi bosqichga (boʻlsa) oʻtkazadi. */
+const toKind = async (id, kind) => {
+  const s = await one('select s.id from stages s where s.kind=$2 and s.pipeline_id=(select pipeline_id from stages where id=(select stage_id from leads where id=$1))', [id, kind]);
+  if (s) await moveStage(id, s.id);
+};
+/** Birinchi bosqichda turgan boʻlsa, keyingi ochiq bosqichga. */
+export async function advance(id) {
+  const s = await one(`select n.id from leads l join stages s on s.id=l.stage_id join stages n on n.pipeline_id=s.pipeline_id and n.kind='open' and (n.position,n.id)>(s.position,s.id)
+    where l.id=$1 and s.kind='open' and not exists(select 1 from stages x where x.pipeline_id=s.pipeline_id and (x.position,x.id)<(s.position,s.id)) order by n.position,n.id limit 1`, [id]);
+  if (s) await moveStage(id, s.id);
+}
+async function cleanFields(input) {
+  const out = {};
+  for (const [id, v] of Object.entries(input || {})) {
+    const f = need(/^\d+$/.test(id) && await one('select * from fields where id=$1', [id]), 'Maydon topilmadi');
+    if (v === '' || v === null) { out[id] = null; continue; }
+    if (f.type === 'number') { if (!Number.isFinite(Number(v))) throw new Err(`${f.name}: son kiriting`); out[id] = Number(v); }
+    else if (f.type === 'date') { if (!/^\d{4}-\d\d-\d\d$/.test(v) || isNaN(new Date(v))) throw new Err(`${f.name}: sana notoʻgʻri`); out[id] = v; }
+    else if (f.type === 'select') { if (!f.options.includes(v)) throw new Err(`${f.name}: roʻyxatdan tanlang`); out[id] = v; }
+    else out[id] = str(v, 500);
+  }
+  return out;
+}
+/** Raqam boshqa kartada boʻlsa, ikkisi eskisiga birlashadi. */
+export async function setPhone(id, ph) {
+  return tx(async () => {
+    const other = await one('select * from leads where phone=$1 and id<>$2 for update', [ph, id]);
+    if (!other) { await q('update leads set phone=$2 where id=$1', [id, ph]); return id; }
+    const me = await one('select * from leads where id=$1 for update', [id]);
+    if (me.user_id) throw new Err('Bu raqam boshqa oʻquvchiga tegishli');
+    for (const t of ['lead_channels', 'messages', 'calls']) await q(`update ${t} set lead_id=$1 where lead_id=$2`, [other.id, id]);
+    await q('update leads set waiting_since=coalesce(waiting_since,$2), course_id=coalesce(course_id,$3), company_id=coalesce(company_id,$4), email=coalesce(email,$5), tags=(select coalesce(array_agg(distinct t),\'{}\') from unnest(tags||$6::text[]) t), fields=$7::jsonb||fields where id=$1', [other.id, me.waiting_since, me.course_id, me.company_id, me.email, me.tags, me.fields]);
+    await q('delete from leads where id=$1', [id]);
+    return other.id;
+  });
+}
+export async function deleteLead(actor, id) {
+  const l = await getLead(actor, id);
+  if (actor.role !== 'founder') throw new Err('Ruxsat yoʻq', 403);
+  if (l.enrollment_id) throw new Err('Toʻlovi bor lidni oʻchirib boʻlmaydi');
+  await q('delete from leads where id=$1', [id]); await audit(actor, 'lid_ochirish', l.name);
+}
+export async function today(actor) {
+  return (await listLeads(actor)).filter(l => !['won', 'lost'].includes(l.kind) && (l.waiting_since || l.late || (l.next_at && new Date(l.next_at) < endOfDay())))
+    .sort((a, b) => rank(a) - rank(b) || new Date(a.waiting_since || a.next_at || 0) - new Date(b.waiting_since || b.next_at || 0));
+}
+const rank = l => l.waiting_since ? 0 : l.late ? 1 : 2;
+/** Toshkent vaqti (UTC+5, yozgi vaqt yoʻq) boʻyicha kun oxiri. */
+export const endOfDay = (now = Date.now()) => new Date((Math.floor((now + 18e6) / 864e5) + 1) * 864e5 - 18e6);
+
+/** Kanaldan kelgan xabar: kartani topadi yoki yaratadi. */
+export async function inbound({ channel, external_id, name, phone: ph, email = null, body, message_id = null, course_id = null }) {
+  return tx(async () => {
+    if (external_id) await q('select pg_advisory_xact_lock(hashtext($1))', [channel + ':' + external_id]);
+    if (message_id && await one('select 1 from messages where channel=$1 and external_id=$2', [channel, message_id])) return null;
+    let id = external_id && (await one('select lead_id from lead_channels where channel=$1 and external_id=$2', [channel, external_id]))?.lead_id;
+    let fresh = false;
+    if (!id) {
+      const r = await createLead(null, { name, phone: ph, email, course_id, source: channel });
+      id = r.id; fresh = !r.old;
+      if (external_id) await q('insert into lead_channels values($1,$2,$3)', [channel, external_id, id]);
+    }
+    await q(`insert into messages(lead_id,channel,dir,body,external_id) values($1,$2,'in',$3,$4)`, [id, channel, str(body) || '…', message_id]);
+    await q('update leads set waiting_since=coalesce(waiting_since,now()) where id=$1', [id]);
+    await q(`update runs r set status='stopped', note='Mijoz javob berdi' from automations a where a.id=r.automation_id and a.stop_on_reply and r.lead_id=$1 and r.status='wait' and r.created_at<now()`, [id]);
+    await q(`update leads set stage_id=(select id from stages f where f.pipeline_id=s.pipeline_id and f.kind='open' order by position,id limit 1) from stages s where leads.id=$1 and s.id=leads.stage_id and s.kind='lost'`, [id]);
+    return { id, fresh };
+  });
+}
+export const sys = (lead_id, body) => q(`insert into messages(lead_id,channel,dir,body) values($1,'sys','sys',$2)`, [lead_id, body]);
+
+/* ---------- Qoʻngʻiroqlar ---------- */
+export async function listCalls(actor) {
+  return q(`select c.id,c.lead_id,c.dir,c.missed,c.seconds,c.result,c.created_at,c.record_url is not null rec,l.name from calls c join leads l on l.id=c.lead_id
+    where ($1::int is null or l.owner_id=$1) order by c.id desc limit 100`, [mine(actor)]);
+}
+export const RESULTS = { interested: ['Qiziqdi', 24], again: ['Qayta qoʻngʻiroq', 24], noanswer: ['Koʻtarmadi', 3] };
+export async function callResult(actor, id, { result, seconds = 0 }) {
+  const r = need(RESULTS[result], 'Natija notoʻgʻri');
+  await getLead(actor, id);
+  return tx(async () => {
+    // Telefoniya yozib boʻlgan qoʻngʻiroqni ikkinchi marta yaratmaymiz
+    const c = await one(`update calls set result=$2, user_id=$3 where id=(select id from calls where lead_id=$1 and dir='out' and result is null and created_at>now()-interval '30 minutes' order by id desc limit 1) returning id`, [id, r[0], actor.id]);
+    if (!c) await q(`insert into calls(lead_id,dir,seconds,result,user_id) values($1,'out',$2,$3,$4)`, [id, Math.min(36000, Math.max(0, Math.round(seconds) || 0)), r[0], actor.id]);
+    const next = new Date(Date.now() + r[1] * 36e5);
+    await q('update leads set next_at=$2, waiting_since=null where id=$1', [id, next]);
+    if (result === 'interested') await advance(id);
+    return { next_at: next };
+  });
+}
+
+/* ---------- Toʻlov va ruxsat ---------- */
+export const courseLessons = async (course_id, all = false) => {
+  const r = await q(`select l.*, m.title module_title, dense_rank() over(order by m.position,m.id)-1 module from lessons l join modules m on m.id=l.module_id
+    where m.course_id=$1 and (l.published or $2) order by m.position,m.id,l.position,l.id`, [course_id, all]);
+  return r;
+};
+const ENR = `select e.*, c.title course, u.name, u.phone, u.last_seen, ${PAID} paid from enrollments e join courses c on c.id=e.course_id join users u on u.id=e.user_id`;
+export async function enrollmentAccess(id) {
+  const e = need(await one(`${ENR} where e.id=$1`, [id]), 'Topilmadi', 404);
+  return access(e, await courseLessons(e.course_id), await setting('rules'));
+}
+export async function myEnrollments(user_id) { return q(`${ENR} where e.user_id=$1 order by e.id`, [user_id]); }
+
+/** Toʻlov: hisob va kurs yoʻq boʻlsa yaratadi, bosqich va muddatni yangilaydi. */
+export async function addPayment(actor, lead_id, { amount, method = 'Naqd' }) {
+  return tx(async () => {
+    const l = await getLead(actor, lead_id);
+    need(l.course_id, 'Avval kursni tanlang'); need(l.phone, 'Avval telefon raqamini kiriting');
+    if (!['Naqd', 'Karta', 'Payme', 'Click', 'Oʻtkazma'].includes(method)) throw new Err('Toʻlov usuli notoʻgʻri');
+    await q('select id from leads where id=$1 for update', [lead_id]);
+    const u = await one(`insert into users(phone,name,role) values($1,$2,'student') on conflict(phone) do update set phone=excluded.phone returning id`, [l.phone, l.name]);
+    await q('update leads set user_id=$2 where id=$1', [lead_id, u.id]);
+    const e = await one(`insert into enrollments(user_id,lead_id,course_id,price) values($1,$2,$3,$4) on conflict(user_id,course_id) do update set lead_id=coalesce(enrollments.lead_id,excluded.lead_id) returning id`, [u.id, lead_id, l.course_id, l.price]);
+    const r = await settle(e.id, { amount, method, created_by: actor.id });
+    await audit(actor, 'tolov', `${l.name}: ${som(amount)}, ${method}`);
+    return r;
+  });
+}
+export async function settle(enrollment_id, { amount, method, provider_id = null, created_by = null }) {
+  return tx(async () => {
+    await q('select id from enrollments where id=$1 for update', [enrollment_id]);
+    const e = need(await one(`${ENR} where e.id=$1`, [enrollment_id]), 'Topilmadi', 404);
+    const left = e.price - e.paid;
+    if (!Number.isInteger(amount) || amount < 1000) throw new Err('Summa kamida 1 000 soʻm');
+    if (amount > left) throw new Err(`Qoldiq ${som(left)}`);
+    const p = await one('insert into payments(enrollment_id,amount,method,provider_id,created_by) values($1,$2,$3,$4,$5) returning id', [enrollment_id, amount, method, provider_id, created_by]);
+    const full = amount === left;
+    await q(`update enrollments set due_at=$2 where id=$1`, [enrollment_id, full ? null : new Date(Date.now() + 30 * 864e5)]);
+    if (e.lead_id) {
+      await q('update leads set next_at=$2, waiting_since=null where id=$1', [e.lead_id, full ? null : new Date(Date.now() + 29 * 864e5)]);
+      await toKind(e.lead_id, full ? 'won' : 'pay');
+      await sys(e.lead_id, `${som(amount)} toʻlandi`);
+      await emit('paid', e.lead_id);
+    }
+    return { payment_id: p.id, access: await enrollmentAccess(enrollment_id) };
+  });
+}
+export async function refund(payment_id) {
+  return tx(async () => {
+    const p = await one('update payments set refunded_at=now() where id=$1 and refunded_at is null returning *', [payment_id]);
+    if (!p) return;
+    const e = await one('update enrollments set due_at=now() where id=$1 returning lead_id', [p.enrollment_id]);
+    if (e.lead_id) { await toKind(e.lead_id, 'pay'); await sys(e.lead_id, `${som(p.amount)} qaytarildi`); }
+  });
+}
+export async function setOverride(actor, enrollment_id, v) {
+  if (!['', 'open', 'close'].includes(v)) throw new Err('Qiymat notoʻgʻri');
+  const e = need(await one('update enrollments e set override=$2 from users u where e.id=$1 and u.id=e.user_id returning u.name', [enrollment_id, v]), 'Topilmadi', 404);
+  await audit(actor, 'ruxsat', `${e.name}: ${{ '': 'toʻlovga qarab', open: 'ochiq', close: 'yopiq' }[v]}`);
+  return enrollmentAccess(enrollment_id);
+}
+export async function debts() {
+  return (await q(`select * from (${ENR}) x where paid<price order by due_at nulls last`)).map(e => ({ id: e.id, lead_id: e.lead_id, name: e.name, course: e.course, left: e.price - e.paid, late: e.due_at ? Math.max(0, Math.floor((Date.now() - new Date(e.due_at)) / 864e5)) : 0 })).sort((a, b) => b.late - a.late);
+}
+export async function students() {
+  const rows = await q(`select x.*, (select count(*) from progress p join lessons l on l.id=p.lesson_id join modules m on m.id=l.module_id where p.user_id=x.user_id and m.course_id=x.course_id and l.published)::int done from (${ENR}) x order by x.last_seen nulls first, x.name`);
+  const rules = await setting('rules'), cache = {};
+  return Promise.all(rows.map(async e => ({ id: e.id, user_id: e.user_id, name: e.name, course: e.course, override: e.override, done: e.done, last_seen: e.last_seen, access: access(e, await (cache[e.course_id] ??= courseLessons(e.course_id)), rules) })));
+}
+
+/* ---------- Hisobot ---------- */
+const MONTH = `date_trunc('month', now() at time zone 'Asia/Tashkent') at time zone 'Asia/Tashkent'`;
+export async function report() {
+  const weeks = await q(`select g::int w, coalesce(sum(p.amount),0) sum from generate_series(0,4) g left join payments p on p.refunded_at is null and p.created_at>=${MONTH}
+    and floor((extract(day from p.created_at at time zone 'Asia/Tashkent')-1)/7)=g group by g order by g`);
+  const sources = await q(`select coalesce(l.source,'manual') source, count(*)::int n from enrollments e left join leads l on l.id=e.lead_id where e.created_at>=${MONTH} and exists(select 1 from payments p where p.enrollment_id=e.id and refunded_at is null) group by 1 order by 2 desc`);
+  const leads = (await one(`select count(*)::int n from leads where created_at>=${MONTH}`)).n;
+  return { revenue: weeks.reduce((a, w) => a + w.sum, 0), sales: sources.reduce((a, s) => a + s.n, 0), leads, weeks: weeks.map(w => w.sum), sources: sources.map(s => ({ name: SOURCES[s.source] || s.source, n: s.n })) };
+}
+export async function overview() {
+  const r = await report(), plan = (await setting('plan')).month;
+  const late = (await debts()).filter(d => d.late > 0).length;
+  const stuck = await q(`select coalesce(u.name,'Hech kim') name, count(*)::int n from leads l join stages s on s.id=l.stage_id left join users u on u.id=l.owner_id where l.waiting_since<now()-interval '30 minutes' and s.kind not in ('won','lost') group by 1 order by 2 desc`);
+  return { ...r, plan, late, stuck, reviews: (await one(`select count(*)::int n from submissions where status='wait'`)).n, approvals: await q(`select id,summary,via,created_at from approvals where status='wait' and created_at>now()-interval '7 days' order by id`) };
+}
+
+/* ---------- CRM tuzilmasi: voronka, maydon, teg, kompaniya ---------- */
+export async function schema() {
+  return {
+    pipelines: await q(`select p.id,p.name,(select json_agg(json_build_object('id',s.id,'name',s.name,'kind',s.kind) order by s.position,s.id) from stages s where s.pipeline_id=p.id) stages from pipelines p order by p.position,p.id`),
+    fields: await q('select id,name,type,options from fields order by position,id'),
+    tags: (await q('select t, count(*) from leads, unnest(tags) t group by t order by 2 desc, 1 limit 100')).map(r => r.t),
+    courses: await q('select id,title,price from courses where published order by id'),
+    sellers: await q(`select id,name from users where role='seller' and active order by name`),
+  };
+}
+/** Voronkani butunicha saqlaydi. stages: ekrandagi tartibda. */
+export async function savePipeline(actor, { id, name, stages }) {
+  return tx(async () => {
+    name = need(str(name, 80), 'Voronka nomini yozing');
+    if (!Array.isArray(stages) || !stages.length || stages.length > 20) throw new Err('1 dan 20 gacha bosqich boʻlsin');
+    const p = id ? need(await one('update pipelines set name=$2 where id=$1 returning id', [id, name]), 'Voronka topilmadi', 404)
+      : await one('insert into pipelines(name,position) values($1,(select coalesce(max(position),0)+1 from pipelines)) returning id', [name]);
+    const have = await q('select * from stages where pipeline_id=$1', [p.id]), open = stages.filter(s => (s.kind || 'open') === 'open');
+    need(open.length, 'Kamida bitta oddiy bosqich kerak');
+    const keep = new Set(stages.map(s => s.id).filter(Boolean)), first = have.find(s => s.kind === 'open' && keep.has(s.id));
+    for (const s of have) if (!keep.has(s.id) && s.kind === 'open') {
+      if (await one('select 1 from leads where stage_id=$1 limit 1', [s.id])) { need(first, 'Lid bor bosqichni oʻchirib boʻlmaydi'); await q('update leads set stage_id=$2 where stage_id=$1', [s.id, first.id]); }
+      await q('delete from stages where id=$1', [s.id]);
+    }
+    for (const [i, s] of open.entries()) {
+      const n = need(str(s.name, 60), 'Bosqich nomini yozing');
+      if (s.id) need(await one(`update stages set name=$3, position=$4 where id=$1 and pipeline_id=$2 and kind='open' returning id`, [s.id, p.id, n, i]), 'Bosqich topilmadi');
+      else await q('insert into stages(pipeline_id,name,position) values($1,$2,$3)', [p.id, n, i]);
+    }
+    // Tizim bosqichlari: nomi oʻzgaradi, oʻchmaydi
+    for (const [k, [kind, dflt]] of [['pay', 'Toʻlovda'], ['won', 'Oʻquvchi'], ['lost', 'Rad etdi']].entries()) {
+      const n = str(stages.find(s => s.kind === kind)?.name, 60) || have.find(s => s.kind === kind)?.name || dflt;
+      if (!await one('update stages set name=$3, position=$4 where pipeline_id=$1 and kind=$2 returning id', [p.id, kind, n, 100 + k])) await q('insert into stages(pipeline_id,name,position,kind) values($1,$2,$3,$4)', [p.id, n, 100 + k, kind]);
+    }
+    await audit(actor, 'voronka', name);
+    return p.id;
+  });
+}
+export async function deletePipeline(actor, id) {
+  if ((await one('select count(*)::int n from pipelines')).n < 2) throw new Err('Oxirgi voronkani oʻchirib boʻlmaydi');
+  if (await one('select 1 from leads l join stages s on s.id=l.stage_id where s.pipeline_id=$1 limit 1', [id])) throw new Err('Avval lidlarni boshqa voronkaga oʻtkazing');
+  await q('delete from pipelines where id=$1', [id]); await audit(actor, 'voronka_ochirish', '#' + id);
+}
+export async function saveField(actor, { id, name, type, options = [] }) {
+  name = need(str(name, 60), 'Nomini yozing');
+  if (!['text', 'number', 'date', 'select'].includes(type)) throw new Err('Turini tanlang');
+  options = type === 'select' ? [...new Set(options.map(o => str(o, 60)).filter(Boolean))] : [];
+  if (type === 'select' && options.length < 2) throw new Err('Kamida 2 ta variant yozing');
+  if (id) {
+    const f = need(await one('select * from fields where id=$1', [id]), 'Maydon topilmadi', 404);
+    if (f.type !== type) throw new Err('Turini oʻzgartirib boʻlmaydi, yangi maydon oching');
+    await q('update fields set name=$2, options=$3 where id=$1', [id, name, JSON.stringify(options)]);
+  } else await q('insert into fields(name,type,options,position) values($1,$2,$3,(select coalesce(max(position),0)+1 from fields))', [name, type, JSON.stringify(options)]);
+  await audit(actor, 'maydon', name);
+}
+export async function deleteField(actor, id) {
+  await tx(async () => { await q('update leads set fields=fields-$1::text where fields ? $1::text', [String(id)]); await q('delete from fields where id=$1', [id]); await audit(actor, 'maydon_ochirish', '#' + id); });
+}
+export async function companies(actor, search = '') {
+  return q(`select c.id,c.name,c.phone,c.note,count(l.id)::int leads from companies c left join leads l on l.company_id=c.id and ($2::int is null or l.owner_id=$2)
+    where c.name ilike $1 group by c.id having $2::int is null or count(l.id)>0 order by c.name limit 300`, ['%' + search.replace(/[%_\\]/g, '\\$&') + '%', mine(actor)]);
+}
+export async function saveCompany(actor, id, { name, phone: p, note }) {
+  need((await companies(actor)).some(c => c.id === id), 'Kompaniya topilmadi', 404);
+  await q('update companies set name=$2, phone=$3, note=$4 where id=$1', [id, need(str(name, 200), 'Nomini yozing'), p ? phone(p) : null, str(note, 2000)]);
+}

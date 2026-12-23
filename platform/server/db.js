@@ -1,0 +1,111 @@
+import pg from 'pg';
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+pg.types.setTypeParser(20, Number); // bigint: soʻm miqdorlari
+pg.types.setTypeParser(1700, Number);
+
+const store = new AsyncLocalStorage();
+export let pool;
+
+export function connect(url = process.env.DATABASE_URL) {
+  if (!url) throw new Error('DATABASE_URL kerak');
+  pool = new pg.Pool({ connectionString: url, max: 10 });
+  pool.on('error', e => console.error('pg', e.message));
+  return pool;
+}
+export const q = async (sql, params) => (await (store.getStore() || pool).query(sql, params)).rows;
+export const one = async (sql, params) => (await q(sql, params))[0];
+/** Ichma-ich chaqirilsa, tashqi tranzaksiyaga qoʻshiladi. */
+export async function tx(fn) {
+  if (store.getStore()) return fn();
+  const c = await pool.connect();
+  try {
+    await c.query('begin');
+    const r = await store.run(c, fn);
+    await c.query('commit');
+    return r;
+  } catch (e) {
+    await c.query('rollback');
+    throw e;
+  } finally { c.release(); }
+}
+
+const MIGRATIONS = [`
+create table users(
+  id serial primary key, phone text unique not null, name text not null,
+  role text not null check(role in ('founder','seller','curator','student')),
+  active boolean not null default true, telegram_id bigint, ext text, last_seen timestamptz,
+  last_assigned timestamptz, created_at timestamptz not null default now());
+create table login_codes(phone text primary key, code_hash text not null, expires_at timestamptz not null, tries int not null default 0);
+create table sessions(token_hash text primary key, user_id int not null references users on delete cascade, expires_at timestamptz not null, created_at timestamptz not null default now());
+create table courses(id serial primary key, title text not null, price bigint not null check(price>0), published boolean not null default true);
+create table modules(id serial primary key, course_id int not null references courses on delete cascade, position int not null, title text not null);
+create table lessons(
+  id serial primary key, module_id int not null references modules on delete cascade, position int not null, title text not null,
+  minutes int not null default 0, notes text not null default '', task text not null default '', quiz jsonb, video jsonb, published boolean not null default false);
+create table pipelines(id serial primary key, name text not null, position int not null default 0);
+create table stages(id serial primary key, pipeline_id int not null references pipelines on delete cascade, name text not null, position int not null default 0, kind text not null default 'open' check(kind in ('open','pay','won','lost')));
+create unique index stages_final on stages(pipeline_id,kind) where kind<>'open';
+create table companies(id serial primary key, name text not null, phone text, note text not null default '', created_at timestamptz not null default now());
+create table fields(id serial primary key, name text not null, type text not null check(type in ('text','number','date','select')), options jsonb not null default '[]', position int not null default 0);
+create table leads(
+  id serial primary key, name text not null, phone text, course_id int references courses, source text not null,
+  email text, stage_id int not null references stages, company_id int references companies on delete set null, tags text[] not null default '{}', fields jsonb not null default '{}', owner_id int references users, user_id int references users,
+  waiting_since timestamptz, next_at timestamptz, created_at timestamptz not null default now());
+create unique index leads_phone on leads(phone) where phone is not null;
+create index leads_owner on leads(owner_id);
+create index leads_stage on leads(stage_id);
+create table lead_channels(channel text not null, external_id text not null, lead_id int not null references leads on delete cascade, primary key(channel,external_id));
+create table messages(
+  id bigserial primary key, lead_id int not null references leads on delete cascade, channel text not null,
+  dir text not null check(dir in ('in','out','sys')), body text not null, external_id text, author_id int references users, created_at timestamptz not null default now());
+create unique index messages_ext on messages(channel,external_id) where external_id is not null;
+create index messages_lead on messages(lead_id,id);
+create table calls(
+  id bigserial primary key, lead_id int not null references leads on delete cascade, dir text not null check(dir in ('in','out')),
+  missed boolean not null default false, seconds int not null default 0, record_url text, result text, provider_id text unique, user_id int references users, created_at timestamptz not null default now());
+create index calls_lead on calls(lead_id);
+create table enrollments(
+  id serial primary key, user_id int not null references users, lead_id int references leads on delete set null, course_id int not null references courses,
+  price bigint not null, due_at timestamptz, override text not null default '' check(override in ('','open','close')), created_at timestamptz not null default now(), unique(user_id,course_id));
+create table payments(
+  id serial primary key, enrollment_id int not null references enrollments, amount bigint not null check(amount>0), method text not null,
+  provider_id text, refunded_at timestamptz, created_by int references users, created_at timestamptz not null default now());
+create unique index payments_provider on payments(method,provider_id) where provider_id is not null;
+create table orders(id serial primary key, enrollment_id int not null references enrollments, amount bigint not null, status text not null default 'new', created_at timestamptz not null default now());
+create table payme_tx(id text primary key, order_id int not null references orders, amount bigint not null, state int not null, time bigint not null, create_time bigint not null, perform_time bigint not null default 0, cancel_time bigint not null default 0, reason int);
+create table click_tx(id bigserial primary key, click_id text not null unique, order_id int not null references orders, state text not null default 'prepared');
+create table progress(user_id int not null references users on delete cascade, lesson_id int not null references lessons on delete cascade, done_at timestamptz not null default now(), primary key(user_id,lesson_id));
+create table points(user_id int not null references users on delete cascade, key text not null, amount int not null, created_at timestamptz not null default now(), primary key(user_id,key));
+create table submissions(
+  id serial primary key, lesson_id int not null references lessons on delete cascade, user_id int not null references users on delete cascade, answer text not null,
+  status text not null default 'wait' check(status in ('wait','ok','fix')), ai_score int, ai_feedback text, feedback text, reviewed_by int references users,
+  created_at timestamptz not null default now(), unique(user_id,lesson_id));
+create table questions(id serial primary key, user_id int not null references users on delete cascade, lesson_id int references lessons on delete set null, body text not null, answer text, answered_by int references users, created_at timestamptz not null default now(), answered_at timestamptz);
+create table tutor_messages(id bigserial primary key, user_id int not null references users on delete cascade, lesson_id int not null references lessons on delete cascade, role text not null, body text not null, created_at timestamptz not null default now());
+create table play_sessions(token_hash text primary key, user_id int not null references users on delete cascade, lesson_id int not null references lessons on delete cascade, session_hash text not null, active boolean not null default true, expires_at timestamptz not null);
+create table settings(key text primary key, value jsonb not null);
+create table integrations(key text primary key, config text not null, updated_at timestamptz not null default now());
+create table approvals(id serial primary key, tool text not null, args jsonb not null, summary text not null, via text not null, user_id int not null references users, status text not null default 'wait', result text, created_at timestamptz not null default now(), decided_at timestamptz);
+create table audit(id bigserial primary key, user_id int references users on delete set null, via text not null, action text not null, detail text not null, created_at timestamptz not null default now());
+create table automations(id serial primary key, name text not null, trigger text not null check(trigger in ('created','stage','paid','late','silent')), stage_id int references stages on delete cascade, steps jsonb not null, stop_on_reply boolean not null default true, active boolean not null default true, created_at timestamptz not null default now());
+create table runs(id bigserial primary key, automation_id int not null references automations on delete cascade, lead_id int not null references leads on delete cascade, step int not null default 0, run_at timestamptz not null, status text not null default 'wait' check(status in ('wait','done','stopped','error')), note text, created_at timestamptz not null default now());
+create index runs_due on runs(run_at) where status='wait';
+create unique index runs_one on runs(automation_id,lead_id) where status='wait';
+create table api_keys(id serial primary key, name text not null, hash text unique not null, created_at timestamptz not null default now(), used_at timestamptz);
+create table webhooks(id serial primary key, url text not null, secret text not null, last_status text, created_at timestamptz not null default now());
+create table outbox(id bigserial primary key, webhook_id int not null references webhooks on delete cascade, event text not null, body jsonb not null, tries int not null default 0, run_at timestamptz not null default now());
+create table oauth_clients(id text primary key, data jsonb not null, created_at timestamptz not null default now());
+create table oauth_grants(hash text primary key, kind text not null, client_id text not null, user_id int not null references users on delete cascade, data jsonb not null, expires_at timestamptz not null);
+with p as (insert into pipelines(name) values('Asosiy sotuv') returning id)
+insert into stages(pipeline_id,name,position,kind) select p.id,v.n,v.i,v.k from p, (values('Yangi',0,'open'),('Suhbatda',1,'open'),('Taklif',2,'open'),('Toʻlovda',3,'pay'),('Oʻquvchi',4,'won'),('Rad etdi',5,'lost')) v(n,i,k);
+`];
+
+export async function migrate() {
+  await tx(async () => {
+    await q('select pg_advisory_xact_lock(7421)');
+    await q('create table if not exists migrations(id int primary key)');
+    const done = (await q('select id from migrations')).map(r => r.id);
+    for (const [i, sql] of MIGRATIONS.entries()) if (!done.includes(i)) { await q(sql); await q('insert into migrations values($1)', [i]); }
+  });
+}

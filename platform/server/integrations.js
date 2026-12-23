@@ -1,0 +1,85 @@
+// Tashqi xizmatlar. Kalitlar bazada shifrlangan holda turadi (APP_SECRET).
+import { q, one } from './db.js';
+import { Err, need, seal, open, token, str } from './util.js';
+
+const F = (key, label, secret = true) => ({ key, label, secret });
+export const SERVICES = {
+  tg: { name: 'Telegram bot', fields: [F('token', 'BotFather bergan token')] },
+  ig: { name: 'Instagram', fields: [F('token', 'Instagram access token'), F('app_secret', 'Ilova maxfiy kaliti (App secret)')], hook: '/hooks/instagram', verify: true },
+  web: { name: 'Sayt', fields: [], auto: true },
+  pbx: { name: 'OnlinePBX', fields: [F('domain', 'Domen, masalan nuvi.onpbx.ru', false), F('api_key', 'API kalit')], hook: '/hooks/pbx' },
+  payme: { name: 'Payme', fields: [F('merchant', 'Kassa ID', false), F('key', 'Kassa kaliti')], hook: '/hooks/payme' },
+  click: { name: 'Click', fields: [F('service_id', 'Service ID', false), F('merchant_id', 'Merchant ID', false), F('secret', 'Secret key')], hook: '/hooks/click' },
+  email: { name: 'Email', fields: [F('user', 'Email manzil', false), F('pass', 'Ilova paroli'), F('smtp', 'SMTP server, masalan smtp.gmail.com', false), F('imap', 'IMAP server, masalan imap.gmail.com', false)] },
+  sms: { name: 'SMS (Eskiz)', fields: [F('email', 'Email', false), F('password', 'Parol')] },
+  drm: { name: 'Video DRM (VdoCipher)', fields: [F('secret', 'API secret key')] },
+  ai: { name: 'AI ustoz (Claude)', fields: [F('key', 'Claude API kaliti')] },
+};
+export const base = () => (process.env.PUBLIC_URL || 'http://localhost:' + (process.env.PORT || 3000)).replace(/\/$/, '');
+export async function config(key) {
+  const r = await one('select config from integrations where key=$1', [key]);
+  if (r) return open(r.config);
+  if (key === 'ai' && process.env.ANTHROPIC_API_KEY) return { key: process.env.ANTHROPIC_API_KEY };
+  return null;
+}
+export async function http(url, { json, form, headers = {}, method, timeout = 10000 } = {}) {
+  const r = await fetch(url, { method: method || (json || form ? 'POST' : 'GET'), signal: AbortSignal.timeout(timeout),
+    headers: { ...(json ? { 'content-type': 'application/json' } : {}), ...headers }, body: json ? JSON.stringify(json) : form ? new URLSearchParams(form) : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Err('Xizmat javob bermadi', 502), { detail: d, code: r.status });
+  return d;
+}
+const TG = () => process.env.TELEGRAM_API || 'https://api.telegram.org';
+export const telegram = (tok, method, json) => http(`${TG()}/bot${tok}/${method}`, { json });
+
+export async function list() {
+  const have = Object.fromEntries((await q('select key,config from integrations')).map(r => [r.key, open(r.config)]));
+  return Object.entries(SERVICES).map(([key, s]) => {
+    const c = have[key];
+    const o = { key, name: s.name, fields: s.fields, on: !!c || (key === 'ai' && !!process.env.ANTHROPIC_API_KEY) };
+    if (c && s.hook) o.hook = base() + s.hook + (key === 'pbx' ? '/' + c.hook : '');
+    if (c && s.verify) o.verify = c.verify;
+    if (c && key === 'tg') o.bot = c.username;
+    if (c && key === 'web') o.code = `<script src="${base()}/form.js" data-key="${c.key}"></script>`;
+    return o;
+  });
+}
+export async function connectService(key, input) {
+  const s = need(SERVICES[key], 'Bunday ulanish yoʻq', 404), c = {};
+  for (const f of s.fields) c[f.key] = need(str(input?.[f.key], 2000), `${f.label}: toʻldiring`);
+  if (key === 'web') c.key = token(12);
+  if (key === 'pbx') c.hook = token(18);
+  if (key === 'ig') c.verify = token(12);
+  if (key === 'tg') {
+    let me; try { me = await telegram(c.token, 'getMe', {}); } catch { throw new Err('Telegram bu tokenni qabul qilmadi'); }
+    c.username = me.result.username; c.hook = token(24);
+    if (base().startsWith('https')) await telegram(c.token, 'setWebhook', { url: base() + '/hooks/telegram', secret_token: c.hook, allowed_updates: ['message'] });
+  }
+  if (key === 'email') await (await import('./mail.js')).check(c);
+  await q('insert into integrations(key,config) values($1,$2) on conflict(key) do update set config=$2, updated_at=now()', [key, seal(c)]);
+}
+export async function disconnectService(key) {
+  const c = await config(key);
+  if (key === 'tg' && c) await telegram(c.token, 'deleteWebhook', {}).catch(() => {});
+  await q('delete from integrations where key=$1', [key]);
+}
+
+let sms = null;
+export async function sendSms(phone, message) {
+  const c = await config('sms'); if (!c) return false;
+  if (!sms || sms.email !== c.email || sms.at < Date.now() - 20 * 864e5) {
+    const d = await http('https://notify.eskiz.uz/api/auth/login', { form: { email: c.email, password: c.password } });
+    sms = { email: c.email, at: Date.now(), token: d.data.token };
+  }
+  try { await http('https://notify.eskiz.uz/api/message/sms/send', { form: { mobile_phone: phone, message, from: '4546' }, headers: { authorization: 'Bearer ' + sms.token } }); }
+  catch (e) { sms = null; throw e; }
+  return true;
+}
+/** OnlinePBX: avval xodim telefoni, keyin mijozniki jiringlaydi. */
+export async function pbxCall(from, to) {
+  const c = await config('pbx'); if (!c || !from) return false;
+  const root = `https://api2.onlinepbx.ru/${encodeURIComponent(c.domain)}`;
+  const a = await http(root + '/auth.json', { form: { auth_key: c.api_key } });
+  await http(root + '/call/now.json', { form: { from, to }, headers: { 'x-pbx-authentication': `${a.data.key_id}:${a.data.key}` } });
+  return true;
+}
