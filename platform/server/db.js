@@ -108,6 +108,13 @@ alter table leads add lost_reason text, add price bigint check(price>0);
 alter table calls add summary text, add tries int not null default 0;
 alter table integrations add last_error text, add error_at timestamptz;
 create table certificates(code text primary key, user_id int not null references users on delete cascade, course_id int not null references courses, name text not null, issued_at timestamptz not null default now(), unique(user_id,course_id));
+`, `
+create table files(id uuid primary key, name text not null, mime text not null, size bigint not null, user_id int references users on delete set null, message_id bigint references messages on delete cascade, submission_id int references submissions on delete cascade, created_at timestamptz not null default now());
+create index files_message on files(message_id); create index files_submission on files(submission_id);
+alter table notifications add push_at timestamptz;
+create table push_subs(endpoint text primary key, user_id int not null references users on delete cascade, session_hash text not null references sessions on delete cascade, keys jsonb not null, created_at timestamptz not null default now());
+create table uzum_tx(id text primary key, order_id int not null references orders, amount bigint not null, state text not null default 'CREATED', create_time bigint not null, confirm_time bigint, reverse_time bigint);
+create table backed(name text primary key, at timestamptz not null default now());
 `];
 
 export async function migrate() {

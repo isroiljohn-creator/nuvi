@@ -4,7 +4,9 @@ import cors from './cors.js';
 import { rateLimit } from 'express-rate-limit';
 import { q, one, tx } from './db.js';
 import { Err, need, same, phone, str } from './util.js';
-import { config, telegram, http, base, markOk, markBad } from './integrations.js';
+import { config, telegram, telegramFile, http, base, markOk, markBad } from './integrations.js';
+import * as files from './files.js';
+import fsp from 'node:fs/promises';
 import { inbound, setPhone, settle, refund, advance, createLead } from './core.js';
 import { sendMail } from './mail.js';
 import { notify, push } from './bus.js';
@@ -40,9 +42,17 @@ async function onTelegram(c, m) {
     return;
   }
   if (/^\/start kirish/.test(m.text || '')) return say(c, chat, 'Kirish kodi uchun raqamingizni yuboring.', { reply_markup: { keyboard: [[{ text: 'Raqamni yuborish', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true } });
-  const body = /^\/start/.test(m.text || '') ? 'Botni ochdi' : m.text || m.caption || (m.voice ? '[Ovozli xabar]' : m.photo ? '[Rasm]' : '[Fayl]');
+  const body = /^\/start/.test(m.text || '') ? 'Botni ochdi' : m.text || m.caption || (m.voice || m.audio ? '[Ovozli xabar]' : m.photo ? '[Rasm]' : m.video || m.video_note ? '[Video]' : '[Fayl]');
   const r = await inbound({ channel: 'tg', external_id: chat, name, body, message_id: `${chat}:${m.message_id}` });
+  const d = m.photo?.at(-1) || m.document || m.voice || m.audio || m.video || m.video_note;
+  if (r && d) await attach(r.message, async () => ({ name: d.file_name || (m.photo ? 'rasm.jpg' : m.voice ? 'ovoz.ogg' : m.video || m.video_note ? 'video.mp4' : m.audio ? 'audio.mp3' : 'fayl'), mime: d.mime_type, size: d.file_size, url: await telegramFile(c.token, d.file_id) }));
   if (r?.fresh) await say(c, chat, 'Assalomu alaykum. Savolingizni yozing, menejerimiz javob beradi.');
+}
+
+/** Fayl olinmasa ham xabar qoladi: suhbatda «[Rasm]» deb koʻrinadi. */
+async function attach(message_id, get) {
+  try { const f = await get(); if (f.size > files.MAX) return; const d = f.from ? f : await files.download(f.url); await files.save({ name: f.name, mime: f.mime || d.mime, from: d.from, message_id }); }
+  catch (e) { console.error('fayl', e.message); }
 }
 
 /* ---------- Instagram ---------- */
@@ -59,27 +69,40 @@ hooks.post('/hooks/instagram', raw, async (req, res) => {
     if (!m.message || m.message.is_echo) continue;
     const id = String(m.sender.id), known = await one(`select 1 from lead_channels where channel='ig' and external_id=$1`, [id]);
     const p = known ? {} : await http(`${IG()}/${id}?fields=name,username&access_token=${encodeURIComponent(c.token)}`).catch(() => ({}));
-    await inbound({ channel: 'ig', external_id: id, name: p.name || p.username || 'Instagram mijozi', body: m.message.text || '[Rasm yoki fayl]', message_id: m.message.mid });
+    const at = (m.message.attachments || []).filter(a => ['image', 'audio', 'video', 'file'].includes(a.type) && (/^https:\/\//.test(a.payload?.url || '') || process.env.INSTAGRAM_API));
+    const r = await inbound({ channel: 'ig', external_id: id, name: p.name || p.username || 'Instagram mijozi', body: m.message.text || ({ image: '[Rasm]', audio: '[Ovozli xabar]', video: '[Video]' })[at[0]?.type] || '[Fayl]', message_id: m.message.mid });
+    if (r) for (const a of at.slice(0, 10)) await attach(r.message, async () => ({ name: { image: 'rasm.jpg', audio: 'ovoz.m4a', video: 'video.mp4' }[a.type] || 'fayl', url: a.payload.url }));
   }
   res.sendStatus(200);
 });
 const IG = () => process.env.INSTAGRAM_API || 'https://graph.instagram.com/v21.0';
 
 /** Mijozga javob: u yozgan kanalda. */
-export async function sendToLead(actor, lead, body) {
-  body = need(str(body), 'Xabar yozing');
+export async function sendToLead(actor, lead, body, file_id = null) {
+  const file = file_id ? await files.mine(actor, file_id) : null, img = file?.mime.startsWith('image/');
+  body = file ? str(body) : need(str(body), 'Xabar yozing');
   const ch = await one(`select * from lead_channels where lead_id=$1 and channel in ('tg','ig','email') order by (select max(id) from messages m where m.lead_id=$1 and m.channel=lead_channels.channel) desc nulls last limit 1`, [lead.id]);
   if (!ch) throw new Err('Bu odam bilan yozishma yoʻq, qoʻngʻiroq qiling');
   const c = need(await config(ch.channel), 'Kanal uzilgan, Sozlamalardan ulang');
+  if (file && ch.channel === 'ig' && !['image/jpeg', 'image/png'].includes(file.mime)) throw new Err('Instagram orqali faqat JPG yoki PNG rasm yuboriladi');
   let ext;
   try {
-    if (ch.channel === 'tg') ext = `${ch.external_id}:${(await say(c, ch.external_id, body)).result.message_id}`;
-    else if (ch.channel === 'email') ext = await sendMail(c, ch.external_id, body, lead);
+    if (ch.channel === 'tg') {
+      let r;
+      if (file) { const d = new FormData(), k = img && file.mime !== 'image/gif' && file.size < 1e7 ? 'photo' : 'document'; d.append('chat_id', ch.external_id); if (body && body.length <= 1000) d.append('caption', body); d.append(k, new Blob([await fsp.readFile(files.disk(file))], { type: file.mime }), file.name); r = await telegram(c.token, k === 'photo' ? 'sendPhoto' : 'sendDocument', d); }
+      if (!file || body.length > 1000) r = await say(c, ch.external_id, body);
+      ext = `${ch.external_id}:${r.result.message_id}`;
+    } else if (ch.channel === 'email') ext = await sendMail(c, ch.external_id, body, lead, file && { filename: file.name, path: files.disk(file), contentType: file.mime });
+    else if (file) {
+      const ig = message => http(`${IG()}/me/messages`, { json: { recipient: { id: ch.external_id }, message }, headers: { authorization: 'Bearer ' + c.token }, timeout: 30000 });
+      ext = (await ig({ attachment: { type: 'image', payload: { url: files.publicUrl(file) } } })).message_id; if (body) await ig({ text: body });
+    }
     else ext = (await http(`${IG()}/me/messages`, { json: { recipient: { id: ch.external_id }, message: { text: body } }, headers: { authorization: 'Bearer ' + c.token } })).message_id;
     await markOk(ch.channel);
   } catch (e) { await markBad(ch.channel, e); throw new Err(ch.channel === 'email' ? 'Email yuborilmadi. Pochta sozlamasini tekshiring.' : ch.channel === 'ig' ? 'Instagram xabarni qabul qilmadi. Mijoz 24 soatdan beri yozmagan boʻlishi mumkin.' : 'Telegram xabarni qabul qilmadi. Mijoz botni bloklagan boʻlishi mumkin.', 502); }
   await tx(async () => {
-    await q(`insert into messages(lead_id,channel,dir,body,external_id,author_id) values($1,$2,'out',$3,$4,$5)`, [lead.id, ch.channel, body, ext, actor?.id ?? null]);
+    const m = await one(`insert into messages(lead_id,channel,dir,body,external_id,author_id) values($1,$2,'out',$3,$4,$5) returning id`, [lead.id, ch.channel, body || files.label(file), ext, actor?.id ?? null]);
+    if (file) await q('update files set message_id=$2 where id=$1', [file.id, m.id]);
     if (!actor) return; // avtomatik xabar odamning javobini almashtirmaydi
     await advance(lead.id);
     await q(`update leads set waiting_since=null, next_at=case when next_at is null or next_at<now() then now()+interval '1 day' else next_at end where id=$1`, [lead.id]);
@@ -218,14 +241,55 @@ hooks.post('/hooks/click', express.urlencoded({ extended: false }), async (req, 
     out(0, 'Success', { merchant_confirm_id: t.id });
   });
 });
+/* ---------- Uzum Bank Merchant API ---------- */
+const uerr = code => { throw Object.assign(new Error('uzum ' + code), { uzum: code }); };
+const uacc = p => { const a = p?.account ?? p?.order_id ?? p?.orderId; return a?.value ?? a; };
+const utx = async b => (await one('select * from uzum_tx where id=$1 for update', [String(b.transId || '')])) || uerr(10014);
+const uorder = async (id, lock) => {
+  const o = /^\d{1,9}$/.test(String(id ?? '')) ? await one(`select o.*, e.price-(select coalesce(sum(amount),0) from payments where enrollment_id=e.id and refunded_at is null) l from orders o join enrollments e on e.id=o.enrollment_id where o.id=$1 ${lock ? 'for update of o' : ''}`, [Number(id)]) : null;
+  if (!o || ['cancelled', 'refunded'].includes(o.status)) uerr(10007); if (o.status === 'paid' || o.amount > o.l) uerr(10008); return o;
+};
+const UZUM = {
+  async check(b) { const o = await uorder(uacc(b.params)); return { timestamp: Date.now(), status: 'OK', data: { account: { value: String(o.id) } } }; },
+  async create(b) {
+    if (!b.transId || !b.amount) uerr(10005);
+    if (await one('select 1 from uzum_tx where id=$1', [String(b.transId)])) uerr(10010);
+    const o = await uorder(uacc(b.params), true); if (Number(b.amount) !== o.amount * 100) uerr(10011);
+    const t = await one('insert into uzum_tx(id,order_id,amount,create_time) values($1,$2,$3,$4) returning *', [String(b.transId), o.id, o.amount * 100, Date.now()]);
+    return { transId: t.id, status: 'CREATED', transTime: t.create_time, data: { account: { value: String(o.id) } }, amount: t.amount };
+  },
+  async confirm(b) {
+    const t = await utx(b); if (t.state === 'CONFIRMED') uerr(10016); if (t.state !== 'CREATED') uerr(10015);
+    const o = await one('select * from orders where id=$1 for update', [t.order_id]); if (o.status === 'paid') uerr(10008);
+    try { await settle(o.enrollment_id, { amount: o.amount, method: 'Uzum', provider_id: t.id }); } catch (e) { if (e instanceof Err) uerr(10008); throw e; }
+    await q(`update orders set status='paid' where id=$1`, [o.id]);
+    const n = await one(`update uzum_tx set state='CONFIRMED', confirm_time=$2 where id=$1 returning *`, [t.id, Date.now()]);
+    return { transId: t.id, status: 'CONFIRMED', confirmTime: n.confirm_time, data: { account: { value: String(o.id) } }, amount: t.amount };
+  },
+  async reverse(b) {
+    const t = await utx(b); if (t.state === 'REVERSED') uerr(10018);
+    if (t.state === 'CONFIRMED') { const p = await one(`select id from payments where method='Uzum' and provider_id=$1`, [t.id]); if (p) await refund(p.id); await q(`update orders set status='refunded' where id=$1`, [t.order_id]); }
+    const n = await one(`update uzum_tx set state='REVERSED', reverse_time=$2 where id=$1 returning *`, [t.id, Date.now()]);
+    return { transId: t.id, status: 'REVERSED', reverseTime: n.reverse_time, data: { account: { value: String(t.order_id) } }, amount: t.amount };
+  },
+  async status(b) { const t = await utx(b); return { transId: t.id, status: t.state, transTime: t.create_time, confirmTime: t.confirm_time, reverseTime: t.reverse_time, data: { account: { value: String(t.order_id) } }, amount: t.amount }; },
+};
+hooks.post('/hooks/uzum/:op', express.json({ limit: '100kb' }), async (req, res) => {
+  const c = await config('uzum'), b = req.body || {}, bad = code => res.status(400).json({ serviceId: b.serviceId ?? null, timestamp: Date.now(), status: 'FAILED', errorCode: String(code) });
+  const [, login, pass] = /^([^:]*):(.*)$/s.exec(Buffer.from((req.get('authorization') || '').replace(/^Basic /, ''), 'base64').toString()) || [];
+  if (!c || !same(login || '', c.login) || !same(pass || '', c.password)) return bad(10001);
+  if (!Object.hasOwn(UZUM, req.params.op)) return bad(10003); if (String(b.serviceId) !== String(c.service_id)) return bad(10006);
+  try { res.json({ serviceId: b.serviceId, ...await tx(() => UZUM[req.params.op](b)) }); } catch (e) { if (!e.uzum) console.error('uzum', e); bad(e.uzum || 99999); }
+});
 export async function orderStatus(user_id, id) {
   return need(await one('select o.status,o.amount from orders o join enrollments e on e.id=o.enrollment_id where o.id=$1 and e.user_id=$2', [id, user_id]), 'Topilmadi', 404);
 }
 export async function payLink(user_id, { enrollment_id, amount, provider }) {
   const e = need(await one(`select e.id, price-(select coalesce(sum(amount),0) from payments where enrollment_id=e.id and refunded_at is null) l from enrollments e where id=$1 and user_id=$2`, [enrollment_id, user_id]), 'Topilmadi', 404);
   if (!Number.isInteger(amount) || amount < 1000 || amount > e.l) throw new Err('Summa notoʻgʻri');
-  const c = need(['payme', 'click'].includes(provider) && await config(provider), 'Bu toʻlov usuli ulanmagan');
+  const c = need(['payme', 'click', 'uzum'].includes(provider) && await config(provider), 'Bu toʻlov usuli ulanmagan');
   const o = await one('insert into orders(enrollment_id,amount) values($1,$2) returning id', [e.id, amount]);
   if (provider === 'payme') return 'https://checkout.paycom.uz/' + Buffer.from(`m=${c.merchant};ac.order_id=${o.id};a=${amount * 100};c=${base()}/?order=${o.id}`).toString('base64');
+  if (provider === 'uzum') return 'https://www.uzumbank.uz/open-service?' + new URLSearchParams({ serviceId: c.service_id, account: o.id, amount: amount * 100 });
   return 'https://my.click.uz/services/pay?' + new URLSearchParams({ service_id: c.service_id, merchant_id: c.merchant_id, amount, transaction_param: o.id, return_url: `${base()}/?order=${o.id}` });
 }

@@ -15,6 +15,9 @@ import { list, connectService, disconnectService, pbxCall, base } from './integr
 import { sendToLead, payLink, orderStatus } from './hooks.js';
 import * as ai from './ai.js';
 import { listen } from './bus.js';
+import * as files from './files.js';
+import * as push from './push.js';
+import * as backup from './backup.js';
 import fsp from 'node:fs/promises';
 
 export const api = Router();
@@ -56,7 +59,13 @@ api.get('/me', h(async req => {
 }));
 
 const any = role();
-api.get('/events', any, (req, res) => listen(req.user.id, res));
+const att = multer({ dest: files.UPLOADS + '/tmp', limits: { fileSize: files.MAX, files: 1 }, fileFilter: (_r, f, cb) => { f.originalname = Buffer.from(f.originalname, 'latin1').toString('utf8'); files.allowed(f.originalname) ? cb(null, true) : cb(new Err('Bu turdagi faylni yuborib boʻlmaydi. Rasm, PDF, Word, Excel, ovoz yoki video tanlang.')); } });
+api.post('/files', any, limit(120), att.single('file'), h(req => files.save({ name: need(req.file, 'Fayl tanlang').originalname, from: req.file.path, user_id: req.user.id })));
+api.get('/files/:id', any, files.view);
+api.get('/push', any, h(async () => ({ key: (await push.keys()).publicKey })));
+api.post('/push', any, h(req => push.subscribe(req.user, req.body)));
+api.post('/push/off', any, h(req => q('delete from push_subs where endpoint=$1 and user_id=$2', [str(req.body.endpoint, 1000), req.user.id]).then(() => null)));
+api.get('/events', any, (req, res) => listen(req.user, res));
 api.get('/notifications', any, h(req => q('select id,kind,title,body,link,read_at,created_at from notifications where user_id=$1 order by id desc limit 60', [req.user.id])));
 api.post('/notifications/read', any, h(req => q('update notifications set read_at=now() where user_id=$1 and read_at is null and ($2::bigint is null or id=$2)', [req.user.id, num(req.body.id)]).then(() => null)));
 api.get('/sessions', any, h(async req => (await q('select id,agent,seen_at,created_at,token_hash from sessions where user_id=$1 and expires_at>now() order by seen_at desc', [req.user.id])).map(({ token_hash, ...s }) => ({ ...s, me: token_hash === req.user.session_hash }))));
@@ -76,7 +85,8 @@ api.post('/leads/import', boss, h(req => core.importLeads(req.user, req.body)));
 api.get('/leads/:id', crm, h(async req => ({ ...await core.leadThread(req.user, id(req)), ai: await ai.aiOn() })));
 api.patch('/leads/:id', crm, h(async req => ({ id: await core.updateLead(req.user, id(req), req.body) })));
 api.delete('/leads/:id', boss, h(req => core.deleteLead(req.user, id(req))));
-api.post('/leads/:id/message', crm, h(async req => sendToLead(req.user, await core.getLead(req.user, id(req)), req.body.text)));
+api.post('/leads/:id/message', crm, h(async req => sendToLead(req.user, await core.getLead(req.user, id(req)), req.body.text, req.body.file_id ? String(req.body.file_id) : null)));
+api.post('/leads/:id/merge', crm, h(req => core.mergeLeads(req.user, id(req), Number(req.body.with))));
 api.post('/leads/:id/note', crm, h(async req => { await core.getLead(req.user, id(req)); await core.sys(id(req), `${req.user.name}: ${need(str(req.body.text), 'Izoh yozing')}`); }));
 api.post('/leads/:id/payment', crm, h(req => core.addPayment(req.user, id(req), req.body)));
 api.post('/leads/:id/call', crm, h(async req => { const l = await core.getLead(req.user, id(req)); need(l.phone, 'Telefon raqami yoʻq'); return { phone: l.phone, pbx: await pbxCall(req.user.ext, l.phone) }; }));
@@ -97,6 +107,9 @@ api.get('/payments', boss, h(() => core.payments()));
 api.post('/payments/:id/refund', boss, h(req => core.refundManual(req.user, id(req))));
 api.put('/enrollments/:id/due', boss, h(req => core.setDue(req.user, id(req), req.body.date)));
 api.get('/export/:kind', boss, async (req, res) => { const c = await core.exportCsv(req.user, req.params.kind); res.set({ 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="nuvi-${req.params.kind}.csv"` }).send(c); });
+api.get('/backups', boss, h(async () => ({ list: await backup.list(), s3: (await list()).find(s => s.key === 's3') })));
+api.post('/backups', boss, h(async req => { const name = await backup.run(); await core.audit(req.user, 'zaxira', name); return { name }; }));
+api.get('/backups/:name', boss, async (req, res) => { const f = backup.filePath(req.params.name); await core.audit(req.user, 'zaxira_olish', req.params.name); res.download(f); });
 api.get('/audit', boss, h(() => q('select a.id,a.via,a.action,a.detail,a.created_at,u.name from audit a left join users u on u.id=a.user_id order by a.id desc limit 200')));
 api.get('/report', boss, h(() => core.report()));
 
@@ -112,7 +125,7 @@ api.post('/lessons/:id/tutor', stu, limit(30), h(req => learn.tutor(req.user, id
 api.post('/lessons/:id/curator', stu, limit(20), h(req => learn.askCurator(req.user, id(req), req.body.text)));
 api.get('/homework', stu, h(req => learn.homework(req.user)));
 api.get('/homework/:id', stu, h(req => learn.homeworkFor(req.user, id(req))));
-api.post('/homework/:id', stu, limit(30), h(req => learn.submit(req.user, id(req), req.body.answer)));
+api.post('/homework/:id', stu, limit(30), h(req => learn.submit(req.user, id(req), req.body.answer, req.body.files)));
 api.get('/ranking', stu, h(req => learn.ranking(req.user)));
 api.get('/orders/:id', stu, h(req => orderStatus(req.user.id, id(req))));
 api.post('/pay', stu, h(async req => ({ url: await payLink(req.user.id, req.body) })));

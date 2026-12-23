@@ -9,7 +9,9 @@ import { hooks } from './hooks.js';
 import { mcpRouter } from './mcp.js';
 import { role } from './auth.js';
 import { stream, certificateView } from './learn.js';
-import { tick } from './events.js';
+import { tick, deliver, summarize } from './events.js';
+import { publicView, sweep } from './files.js';
+import { daily } from './backup.js';
 import { pollMail } from './mail.js';
 import cors from './cors.js';
 
@@ -30,11 +32,12 @@ export function createApp() {
   app.get('/api/certificate/:code', async (req, res) => { const c = await certificateView(req.params.code); c ? res.json(c) : res.status(404).json({ error: 'Bunday sertifikat yoʻq' }); });
   app.get('/sertifikat/:code', (_q, res) => res.sendFile('certificate.html', { root: PUB }));
   app.get('/maxfiylik', (_q, res) => res.sendFile('privacy.html', { root: PUB }));
+  app.get('/f/:id', publicView);
   app.use('/api', api);
-  app.use(express.static(PUB, { maxAge: 0 }));
+  app.use(express.static(PUB, { maxAge: 0, setHeaders: (res, f) => { if (f.endsWith('.webmanifest')) res.type('application/manifest+json'); } }));
   app.use((_q, res) => res.status(404).sendFile('index.html', { root: PUB }));
   app.use((e, req, res, _n) => {
-    if (e.code === 'LIMIT_FILE_SIZE') e = new Err('Video 2 GB dan katta. Kichikroq qilib yuklang.', 413);
+    if (e.code === 'LIMIT_FILE_SIZE') e = new Err(/\/files$/.test(req.path) ? 'Fayl 20 MB dan katta' : 'Video 2 GB dan katta. Kichikroq qilib yuklang.', 413);
     if (e.type === 'entity.too.large') e = new Err('Maʼlumot juda katta', 413);
     const st = e.status || (e.code === '22P02' || e.code === '22003' || e.code === '23503' ? 400 : 500);
     if (st >= 500 && !(e instanceof Err)) console.error(req.method, req.path, e);
@@ -57,7 +60,7 @@ if (process.argv[1] === import.meta.filename) {
   const app = await boot(), port = Number(process.env.PORT) || 3000;
   const srv = app.listen(port, () => console.log('nuvi: http://localhost:' + port));
   const loop = (fn, ms) => { let on = false; const t = setInterval(async () => { if (on) return; on = true; await fn().catch(e => console.error(fn.name, e.message)); on = false; }, ms); t.unref(); };
-  loop(tick, 15000); loop(pollMail, 60000);
-  loop(async function clean() { await q('delete from sessions where expires_at<now()'); await q('delete from oauth_grants where expires_at<now()'); }, 36e5);
+  loop(tick, 15000); loop(pollMail, 60000); loop(deliver, 3000); loop(summarize, 20000); loop(daily, 6e5);
+  loop(async function clean() { await q('delete from sessions where expires_at<now()'); await q('delete from oauth_grants where expires_at<now()'); await q(`delete from notifications where created_at<now()-interval '90 days'`); await sweep(); }, 36e5);
   process.on('SIGTERM', () => { srv.close(() => process.exit(0)); setTimeout(() => srv.closeAllConnections(), 5000).unref(); });
 }

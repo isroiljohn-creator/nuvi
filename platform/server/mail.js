@@ -5,15 +5,16 @@ import { config, markOk, markBad } from './integrations.js';
 import { inbound } from './core.js';
 import { q, one } from './db.js';
 import { Err } from './util.js';
+import { save } from './files.js';
 
 const smtp = c => nodemailer.createTransport({ host: c.smtp, port: Number(process.env.SMTP_PORT) || 465, secure: process.env.SMTP_PORT !== '2525', ignoreTLS: process.env.SMTP_PORT === '2525', auth: { user: c.user, pass: c.pass }, connectionTimeout: 10000 });
 const imap = c => new ImapFlow({ host: c.imap, port: 993, secure: true, auth: { user: c.user, pass: c.pass }, logger: false });
 export async function check(c) {
   try { await smtp(c).verify(); } catch { throw new Err('Pochta serveriga kirib boʻlmadi. Ilova parolini tekshiring.'); }
 }
-export async function sendMail(c, to, text, lead) {
+export async function sendMail(c, to, text, lead, file = null) {
   const last = await one(`select external_id from messages where lead_id=$1 and channel='email' and dir='in' order by id desc limit 1`, [lead.id]);
-  const r = await smtp(c).sendMail({ from: `nuvi <${c.user}>`, to, subject: last ? 'Re: nuvi' : 'nuvi', text, ...(last ? { inReplyTo: last.external_id, references: last.external_id } : {}) });
+  const r = await smtp(c).sendMail({ from: `nuvi <${c.user}>`, to, subject: last ? 'Re: nuvi' : 'nuvi', text, ...(file ? { attachments: [file] } : {}), ...(last ? { inReplyTo: last.external_id, references: last.external_id } : {}) });
   return r.messageId;
 }
 /** Bitta xat → lid. Avtojavob va ommaviy xatlar lid boʻlmaydi. */
@@ -22,7 +23,9 @@ export async function onMail(m, own) {
   const from = m.from, a = from.address.toLowerCase(), h = k => (m.headers || []).find(x => x.key === k)?.value || '';
   if (a === own.toLowerCase() || /^(no-?reply|mailer-daemon|postmaster)/.test(a) || h('list-unsubscribe') || (h('auto-submitted') || 'no') !== 'no' || /bulk|list|junk/.test(h('precedence'))) return null;
   const text = (m.text || (m.html || '').replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, ' ')).split(/\n(?:>|On .+ wrote:|-----Original)/)[0].trim();
-  return inbound({ channel: 'email', external_id: a, email: a, name: from.name || a, body: [m.subject, text].filter(Boolean).join('\n').slice(0, 4000), message_id: m.messageId });
+  const r = await inbound({ channel: 'email', external_id: a, email: a, name: from.name || a, body: [m.subject, text].filter(Boolean).join('\n').slice(0, 4000), message_id: m.messageId });
+  if (r) for (const a of (m.attachments || []).filter(a => a.disposition !== 'inline').slice(0, 10)) await save({ name: a.filename || 'fayl', mime: a.mimeType, from: Buffer.from(a.content), message_id: r.message }).catch(e => console.error('email fayl', e.message));
+  return r;
 }
 let busy = false;
 export async function pollMail() {

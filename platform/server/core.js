@@ -4,6 +4,7 @@ import { Err, need, phone, som, str } from './util.js';
 import { access, RULES } from './access.js';
 import { emit } from './events.js';
 import { notify, staff } from './bus.js';
+import { ofMessages } from './files.js';
 
 export const SOURCES = { ig: 'Instagram', tg: 'Telegram', web: 'Sayt', email: 'Email', meta: 'Meta reklama', api: 'API', tel: 'Telefon', manual: 'Qoʻlda' };
 export const LOST = ['Narxi qimmat', 'Vaqti yoʻq', 'Boshqa joyni tanladi', 'Javob bermayapti', 'Mos kelmadi', 'Boshqa'];
@@ -53,6 +54,7 @@ export async function getLead(actor, id) {
 export async function leadThread(actor, id) {
   const lead = await getLead(actor, id);
   const msgs = await q('select id,channel,dir,body,created_at from messages where lead_id=$1 order by id desc limit 300', [id]);
+  const fs = await ofMessages(msgs.map(m => m.id)); for (const m of msgs) if (fs[m.id]) m.files = fs[m.id];
   const calls = await q('select id,dir,missed,seconds,result,summary,record_url is not null rec,created_at from calls where lead_id=$1 order by id desc limit 100', [id]);
   const log = [...msgs.map(m => ({ t: 'msg', ...m })), ...calls.map(c => ({ t: 'call', ...c }))].sort((a, b) => a.created_at - b.created_at);
   const can = (await q(`select channel from lead_channels where lead_id=$1 and channel in ('tg','ig','email')`, [id])).length > 0;
@@ -126,7 +128,7 @@ export async function updateLead(actor, id, patch) {
       if (d && isNaN(d)) throw new Err('Vaqt notoʻgʻri');
       await q('update leads set next_at=$2, waiting_since=null where id=$1', [id, d]);
     }
-    if (patch.phone !== undefined) return setPhone(id, phone(patch.phone));
+    if (patch.phone !== undefined) { const ph = phone(patch.phone); if (ph !== l.phone) await audit(actor, 'lid_yangilash', `${l.name}, telefon: ${l.phone ? '+' + l.phone + ' → ' : ''}+${ph}`); return setPhone(id, ph, actor); }
     const n = await getLead({ role: 'founder' }, id), says = { name: () => 'ismi oʻzgardi', course_id: () => 'kurs: ' + n.course, owner_id: () => 'sotuvchi: ' + n.owner, price: () => 'narx: ' + som(n.price), stage_id: () => 'bosqich: ' + n.stage + (n.lost_reason ? ` (${n.lost_reason})` : ''), email: () => 'email: ' + (n.email || 'oʻchirildi'), tags: () => 'teglar: ' + (n.tags.join(', ') || 'yoʻq'), company: () => 'kompaniya: ' + (n.company || 'yoʻq'), fields: () => 'qoʻshimcha maydon', next_at: () => 'keyingi qadam vaqti' };
     await audit(actor, 'lid_yangilash', `${n.name}, ` + Object.keys(patch).filter(k => says[k] && patch[k] !== undefined).map(k => says[k]()).join(', '));
     return id;
@@ -158,17 +160,42 @@ async function cleanFields(input) {
   }
   return out;
 }
-/** Raqam boshqa kartada boʻlsa, ikkisi eskisiga birlashadi. */
-export async function setPhone(id, ph) {
+/** Raqam boshqa kartada boʻlsa, ikkisi eskisiga birlashadi. actor yoʻq: odam oʻzi botga yuborgan. */
+export async function setPhone(id, ph, actor = null) {
   return tx(async () => {
-    const other = await one('select * from leads where phone=$1 and id<>$2 for update', [ph, id]);
+    const me = need(await one('select * from leads where id=$1 for update', [id]), 'Lid topilmadi', 404);
+    if (me.phone === ph) return id;
+    const other = await one('select * from leads where phone=$1 for update', [ph]);
+    if (me.user_id) { // oʻquvchi shu raqam bilan kiradi: raqam almashsa, kirish raqami ham almashadi
+      if (!actor) return id;
+      if (actor.role !== 'founder') throw new Err('Oʻquvchi raqamini faqat asoschi oʻzgartiradi', 403);
+      if (other || await one('select 1 from users where phone=$1', [ph])) throw new Err('Bu raqam boshqa odamga tegishli');
+      await q('update users set phone=$2 where id=$1', [me.user_id, ph]); await q('delete from sessions where user_id=$1', [me.user_id]);
+    }
     if (!other) { await q('update leads set phone=$2 where id=$1', [id, ph]); return id; }
-    const me = await one('select * from leads where id=$1 for update', [id]);
-    if (me.user_id) throw new Err('Bu raqam boshqa oʻquvchiga tegishli');
-    for (const t of ['lead_channels', 'messages', 'calls']) await q(`update ${t} set lead_id=$1 where lead_id=$2`, [other.id, id]);
-    await q('update leads set waiting_since=coalesce(waiting_since,$2), course_id=coalesce(course_id,$3), company_id=coalesce(company_id,$4), email=coalesce(email,$5), tags=(select coalesce(array_agg(distinct t),\'{}\') from unnest(tags||$6::text[]) t), fields=$7::jsonb||fields where id=$1', [other.id, me.waiting_since, me.course_id, me.company_id, me.email, me.tags, me.fields]);
-    await q('delete from leads where id=$1', [id]);
-    return other.id;
+    if (actor && mine(actor) && other.owner_id !== actor.id) throw new Err('Bu raqam boshqa sotuvchining lidida bor');
+    await fold(other, me); return other.id;
+  });
+}
+/** drop kartadagi hamma narsa keep kartaga oʻtadi. */
+async function fold(keep, drop) {
+  for (const t of ['lead_channels', 'messages', 'calls', 'enrollments']) await q(`update ${t} set lead_id=$1 where lead_id=$2`, [keep.id, drop.id]);
+  await q('update notifications set link=$1 where link=$2', ['lead-' + keep.id, 'lead-' + drop.id]);
+  await q('update leads set phone=null where id=$1', [drop.id]);
+  await q('update leads set phone=coalesce(phone,$8), user_id=coalesce(user_id,$9), owner_id=coalesce(owner_id,$10), waiting_since=least(waiting_since,$2), course_id=coalesce(course_id,$3), company_id=coalesce(company_id,$4), email=coalesce(email,$5), tags=(select coalesce(array_agg(distinct t),\'{}\') from unnest(tags||$6::text[]) t), fields=$7::jsonb||fields where id=$1', [keep.id, drop.waiting_since, drop.course_id, drop.company_id, drop.email, drop.tags, drop.fields, drop.phone, drop.user_id, drop.owner_id]);
+  await q('delete from leads where id=$1', [drop.id]);
+  await sys(keep.id, `«${drop.name}» kartasi birlashtirildi${drop.phone && keep.phone && drop.phone !== keep.phone ? `. Ikkinchi raqami: +${drop.phone}` : ''}`);
+}
+export async function mergeLeads(actor, id, with_id) {
+  if (!Number.isInteger(with_id) || id === with_id) throw new Err('Boshqa kartani tanlang');
+  await getLead(actor, id); await getLead(actor, with_id);
+  return tx(async () => {
+    const rows = await q('select * from leads where id=any($1) order by id for update', [[id, with_id]]); let keep = rows.find(l => l.id === id), drop = rows.find(l => l.id === with_id);
+    need(keep && drop, 'Lid topilmadi', 404);
+    if (keep.user_id && drop.user_id && keep.user_id !== drop.user_id) throw new Err('Ikkalasi ham oʻquvchi, birlashtirib boʻlmaydi');
+    if (drop.user_id && !keep.user_id) [keep, drop] = [drop, keep]; // oʻquvchi kartasi qoladi
+    await fold(keep, drop); await audit(actor, 'lid_birlashtirish', `${keep.name} + ${drop.name}`);
+    return { id: keep.id };
   });
 }
 export async function deleteLead(actor, id) {
@@ -205,13 +232,13 @@ export async function inbound({ channel, external_id, name, phone: ph, email = n
       id = r.id; fresh = !r.old;
       if (external_id) await q('insert into lead_channels values($1,$2,$3)', [channel, external_id, id]);
     }
-    await q(`insert into messages(lead_id,channel,dir,body,external_id) values($1,$2,'in',$3,$4)`, [id, channel, str(body) || '…', message_id]);
+    const m = await one(`insert into messages(lead_id,channel,dir,body,external_id) values($1,$2,'in',$3,$4) returning id`, [id, channel, str(body) || '…', message_id]);
     await q('update leads set waiting_since=coalesce(waiting_since,now()) where id=$1', [id]);
     await q(`update runs r set status='stopped', note='Mijoz javob berdi' from automations a where a.id=r.automation_id and a.stop_on_reply and r.lead_id=$1 and r.status='wait' and r.created_at<now()`, [id]);
     await q(`update leads set stage_id=(select id from stages f where f.pipeline_id=s.pipeline_id and f.kind='open' order by position,id limit 1) from stages s where leads.id=$1 and s.id=leads.stage_id and s.kind='lost'`, [id]);
     const w = await one('select owner_id,name from leads where id=$1', [id]);
     await notify(w.owner_id, { kind: 'lead', title: fresh ? `Yangi lid: ${w.name}` : `${w.name} yozdi`, body: str(body), link: 'lead-' + id });
-    return { id, fresh };
+    return { id, fresh, message: m.id };
   });
 }
 export const sys = (lead_id, body) => q(`insert into messages(lead_id,channel,dir,body) values($1,'sys','sys',$2)`, [lead_id, body]);
@@ -254,7 +281,7 @@ export async function addPayment(actor, lead_id, { amount, method = 'Naqd' }) {
   return tx(async () => {
     const l = await getLead(actor, lead_id);
     need(l.course_id, 'Avval kursni tanlang'); need(l.phone, 'Avval telefon raqamini kiriting');
-    if (!['Naqd', 'Karta', 'Payme', 'Click', 'Oʻtkazma'].includes(method)) throw new Err('Toʻlov usuli notoʻgʻri');
+    if (!['Naqd', 'Karta', 'Payme', 'Click', 'Uzum', 'Oʻtkazma'].includes(method)) throw new Err('Toʻlov usuli notoʻgʻri');
     await q('select id from leads where id=$1 for update', [lead_id]);
     const u = await one(`insert into users(phone,name,role) values($1,$2,'student') on conflict(phone) do update set phone=excluded.phone returning id`, [l.phone, l.name]);
     await q('update leads set user_id=$2 where id=$1', [lead_id, u.id]);
@@ -465,5 +492,5 @@ export async function setupSteps() {
   const h = async (t, sql) => ({ ...t, done: !!await one(sql) });
   return [await h({ t: 'Kurs va dars qoʻshing', h: 'kurslar' }, 'select 1 from lessons where published limit 1'), await h({ t: 'Sotuvchi yoki kurator qoʻshing', h: 'jamoa' }, `select 1 from users where role in ('seller','curator') and active limit 1`),
     await h({ t: 'Telegram botni ulang', h: 'sozlama/ulanish' }, `select 1 from integrations where key='tg'`), await h({ t: 'Lid manbasini ulang: Instagram yoki sayt', h: 'sozlama/ulanish' }, `select 1 from integrations where key in ('ig','web','meta') limit 1`),
-    await h({ t: 'Payme yoki Click ulang', h: 'sozlama/ulanish' }, `select 1 from integrations where key in ('payme','click') limit 1`), await h({ t: 'Oylik reja qoʻying', h: 'sozlama/reja' }, `select 1 from settings where key='plan' and (value->>'month')::bigint>0`)];
+    await h({ t: 'Onlayn toʻlovni ulang: Payme, Click yoki Uzum', h: 'sozlama/ulanish' }, `select 1 from integrations where key in ('payme','click','uzum') limit 1`), await h({ t: 'Oylik reja qoʻying', h: 'sozlama/reja' }, `select 1 from settings where key='plan' and (value->>'month')::bigint>0`)];
 }

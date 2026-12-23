@@ -35,7 +35,7 @@ function date(s){if(s._ui)return;s._ui=1;s.type='hidden';const name=s.getAttribu
  p.addEventListener('keydown',e=>{const k={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7}[e.key],c=document.activeElement;if(!k||!c.closest('.cg'))return;e.preventDefault();const L=[...p.querySelectorAll('.cg [data-d]')];L[L.indexOf(c)+k]?.focus()});
  sync()}
 function file(i){if(i._ui)return;i._ui=1;const w=document.createElement('span');w.className='file';if(!i.getAttribute('aria-label'))i.setAttribute('aria-label','Fayl tanlang');i.before(w);w.append(i);w.insertAdjacentHTML('beforeend',`${ic('plus')}<span>Fayl tanlang</span>`);i.addEventListener('change',()=>w.lastChild.textContent=i.files[0]?.name||'Fayl tanlang')}
-const scan=()=>{document.querySelectorAll('input[data-date]').forEach(date);document.querySelectorAll('select').forEach(select);document.querySelectorAll('input[type=file]').forEach(file)};
+const scan=()=>{document.querySelectorAll('input[data-date]').forEach(date);document.querySelectorAll('select').forEach(select);document.querySelectorAll('input[type=file]:not(.bare)').forEach(file)};
 new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});
 // summa: 2 400 000
 const spaced=v=>v.replace(/\D/g,'').replace(/^0+/,'').replace(/\B(?=(\d{3})+$)/g,' ');

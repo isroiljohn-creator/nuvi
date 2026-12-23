@@ -45,7 +45,7 @@ export async function tick(now = Date.now()) {
       (a.trigger='late' and exists(select 1 from enrollments e where e.lead_id=l.id and e.due_at<now()-interval '1 day' and e.price>(select coalesce(sum(amount),0) from payments p where p.enrollment_id=e.id and refunded_at is null)))
       or (a.trigger='silent' and l.waiting_since is null and (select dir='out' and created_at<now()-interval '1 day' and created_at>now()-interval '7 days' from messages m where m.lead_id=l.id and dir<>'sys' order by id desc limit 1))) on conflict do nothing`);
   let n = 0; while (n < 100 && await step(now)) n++;
-  await flush(); await reminders(); await sendTelegram(); await summarize();
+  for (const f of [flush, reminders, deliver]) await f().catch(e => console.error(f.name, e.message)); // biri yiqilsa, qolgani ishlaydi
   return n;
 }
 async function step(now) {
@@ -106,6 +106,7 @@ async function reminders() {
     await notify(e.user_id, { kind: 'due', title: late ? 'Toʻlov muddati oʻtdi' : 'Toʻlov muddati yaqin', body: `${e.title}: ${som(e.l)}`, link: 'darslar', key: k });
   }
 }
+export async function deliver() { await sendTelegram(); await (await import('./push.js')).sendPush(); }
 async function sendTelegram() {
   const { config, telegram, base } = await import('./integrations.js'), c = await config('tg');
   for (let i = 0; i < 30; i++) {
@@ -114,7 +115,8 @@ async function sendTelegram() {
     await telegram(c.token, 'sendMessage', { chat_id: n.telegram_id, text: [n.title, n.body, `${base()}/#${n.link.startsWith('lead-') ? 'lidlar/' + n.link.slice(5) : n.link}`].filter(Boolean).join('\n'), link_preview_options: { is_disabled: true } }).catch(e => console.error('tg note', e.message));
   }
 }
-async function summarize() {
+/** Uzoq ishlaydi, shuning uchun alohida navbatda. */
+export async function summarize() {
   const { config, markOk, markBad } = await import('./integrations.js'), stt = await config('stt'), ai = await import('./ai.js');
   if (!stt || !await ai.aiOn()) return;
   const c = await one(`update calls set tries=tries+1 where id=(select id from calls where record_url is not null and summary is null and tries<3 and seconds>=10 and created_at>now()-interval '3 days' order by id limit 1 for update skip locked) returning *`);

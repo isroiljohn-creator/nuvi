@@ -29,6 +29,11 @@ const get=p=>api('GET',p),post=(p,b={})=>api('POST',p,b),patch=(p,b)=>api('PATCH
 
 const V={};// view → [yuklash, chizish]
 const head=(t,r='')=>`<div class="head"><h1>${t}</h1>${r}</div>`;
+/** Fayllar: rasm koʻrinadi, ovoz eshitiladi, qolgani yuklab olinadi. */
+const kb=n=>n>1e6?(n/1e6).toFixed(1).replace('.',',')+' MB':Math.max(1,Math.round(n/1e3))+' KB';
+const att=(fs=[])=>fs.map(x=>{const u='/api/files/'+x.id,n=esc(x.name);return /^image\//.test(x.mime)?`<a class="pic" href="${u}" target="_blank"><img src="${u}" alt="${n}" loading="lazy"></a>`:/^audio\//.test(x.mime)?`<div class="aud"><audio preload="none" data-src="${u}"></audio><div class="play"><button type="button" class="btn ic" data-a="audio" aria-label="Tinglash">${ic('play')}</button><div class="bar grow"><i style="width:0"></i></div></div></div>`:/^video\//.test(x.mime)?`<a class="fl" href="${u}" target="_blank">${ic('play')}<span>${n}<small>${kb(x.size)}</small></span></a>`:`<a class="fl" href="${u}" download>${ic('file')}<span>${n}<small>${kb(x.size)}</small></span></a>`}).join('');
+const FILES='image/*,audio/*,video/mp4,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip';
+const upFile=async file=>{if(file.size>20*1024*1024)throw new Error('Fayl 20 MB dan katta');const fd=new FormData();fd.append('file',file);return api('POST','/files',fd)};
 const formErr=(f,m)=>{f.querySelector('.err.all')?.remove();if(!m)return;const b=f.querySelector('.btn.p')?.closest('.row')||f.querySelector('.btn.p');const e=`<p class="err all" role="alert">${esc(m)}</p>`;b?b.insertAdjacentHTML('beforebegin',e):f.insertAdjacentHTML('beforeend',e)};
 const page=(h,w='')=>`<div class="page ${w}">${h}</div>`;
 /** Keng ekranda ustunli jadval, telefonda oddiy qator. cells: [html, faqatKeng?] */

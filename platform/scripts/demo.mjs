@@ -12,7 +12,7 @@ for (const [role, phone] of Object.entries(ROLES)) {
   await get('/me'); await get('/notifications'); await get('/sessions');
   const all = async (list, f) => { for (const x of list) await get(f(x)); };
   if (role === 'seller' || role === 'founder') { await get('/today'); const l = await get('/leads?pipeline=1'); await all(l, x => '/leads/' + x.id); await get('/chats'); await get('/calls'); await get('/companies'); }
-  if (role === 'founder') { for (const p of ['/debts', '/report', '/overview', '/team', '/settings', '/integrations', '/automations', '/courses', '/courses?id=2', '/mcp-info', '/payments', '/audit']) await get(p); }
+  if (role === 'founder') { for (const p of ['/debts', '/report', '/overview', '/team', '/settings', '/integrations', '/automations', '/courses', '/courses?id=2', '/mcp-info', '/payments', '/audit', '/backups']) await get(p); }
   if (role === 'curator' || role === 'founder') { await all(await get('/reviews'), x => '/reviews/' + x.id); await get('/questions'); await get('/students'); }
   if (role === 'student') { const h = await get('/learn'); for (const l of h.modules.flatMap(m => m.lessons)) { await get('/lessons/' + l.id); await get(`/lessons/${l.id}/tutor`); } await all(await get('/homework'), x => '/homework/' + x.lesson_id); await get('/ranking'); }
 }

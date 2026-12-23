@@ -40,6 +40,16 @@ Kirgach, Sozlamalar → Ulanishlar boʻlimidan Telegram botni ulang. Keyingi kod
 - `test/windows.test.js` har bir muhim oyna va xato holatini brauzerda ochadi.
 - Sertifikat: `/sertifikat/KOD` (ommaviy). Maxfiylik siyosati: `/maxfiylik`. Uni yurist koʻrib chiqishi kerak.
 
+## Zaxira nusxa
+
+- Har kuni `UPLOAD_DIR/backups` ga oʻzi olinadi, oxirgi 14 tasi turadi. Sozlamalar → Zaxira nusxa: qoʻlda olish va yuklab olish.
+- Shu diskning oʻzi yoʻqolishidan faqat tashqi xotira (S3, Cloudflare R2) saqlaydi: Sozlamalar → Ulanishlar. Baza, video va fayllar u yerga boradi.
+- Tiklash: `node server/restore.js nuvi-....gz --ustidan`. `APP_SECRET` avvalgisi boʻlsin, aks holda ulanishlar qaytadan kiritiladi. Tashqi xotiradagi `video/*` ni `UPLOAD_DIR` ga, `fayl/*` ni `UPLOAD_DIR/files` ga qaytaring. Hamma qaytadan kiradi.
+
+## Uzum Bank
+
+Rasmiy hujjat ochilmagan muhitda, ochiq kutubxonalardagi tavsif boʻyicha yozilgan. Haqiqiy pul olishdan oldin Uzumning sinov hisobida beshta soʻrovni (`check, create, confirm, reverse, status`) va toʻlov havolasidagi `account` parametrini tekshiring.
+
 ## Testlar
 
 ```bash

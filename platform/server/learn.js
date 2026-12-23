@@ -1,4 +1,6 @@
 import path from 'node:path';
+import fsp from 'node:fs/promises';
+import { UPLOADS, mine, ofSubmission } from './files.js';
 import { q, one, tx } from './db.js';
 import { Err, need, hash, token, str, phone } from './util.js';
 import { courseLessons, enrollmentAccess, myEnrollments, setting, audit } from './core.js';
@@ -6,7 +8,7 @@ import * as ai from './ai.js';
 import { notify, staff } from './bus.js';
 import { config, http } from './integrations.js';
 
-export const UPLOADS = path.resolve(process.env.UPLOAD_DIR || 'uploads');
+export { UPLOADS };
 const award = (u, key, amount) => q('insert into points(user_id,key,amount) values($1,$2,$3) on conflict do nothing returning amount', [u, key, amount]);
 
 export async function home(user, enrollment_id) {
@@ -18,7 +20,7 @@ export async function home(user, enrollment_id) {
   const mods = [];
   lessons.forEach((l, i) => { (mods[l.module] ??= { title: l.module_title, lessons: [] }).lessons.push({ id: l.id, n: i + 1, title: l.title, minutes: l.minutes, done: done.has(l.id), open: i < a.open }); });
   const flat = mods.flatMap(m => m.lessons);
-  return { courses: all.map(x => ({ id: x.id, title: x.course })), id: e.id, title: e.course, left: Math.max(0, e.price - e.paid), access: a, modules: mods, next: flat.find(l => !l.done) || null, certificate: (await one('select code from certificates where user_id=$1 and course_id=$2', [user.id, e.course_id]))?.code || null, done: flat.filter(l => l.done).length, total: flat.length, pay: { payme: !!(await config('payme')), click: !!(await config('click')) } };
+  return { courses: all.map(x => ({ id: x.id, title: x.course })), id: e.id, title: e.course, left: Math.max(0, e.price - e.paid), access: a, modules: mods, next: flat.find(l => !l.done) || null, certificate: (await one('select code from certificates where user_id=$1 and course_id=$2', [user.id, e.course_id]))?.code || null, done: flat.filter(l => l.done).length, total: flat.length, pay: { payme: !!(await config('payme')), click: !!(await config('click')), uzum: !!(await config('uzum')) } };
 }
 /** Dars faqat toʻlovi yetgan oʻquvchiga ochiladi. Hamma dars yoʻllari shu yerdan oʻtadi. */
 export async function lessonFor(user, id) {
@@ -75,17 +77,21 @@ const homeworkRows = u => q(`select l.id lesson_id,l.title,l.task,s.status,s.ans
 export const homework = user => homeworkRows(user.id);
 export async function homeworkFor(user, id) {
   const l = await lessonFor(user, id); need(l.task, 'Bu darsda vazifa yoʻq', 404);
-  const s = await one('select status,answer,feedback,ai_feedback from submissions where user_id=$1 and lesson_id=$2', [user.id, id]);
-  return { lesson_id: id, title: l.title, task: l.task, status: 'new', ...s };
+  const { sid, ...s } = await one('select id sid,status,answer,feedback,ai_feedback from submissions where user_id=$1 and lesson_id=$2', [user.id, id]) || {};
+  return { lesson_id: id, title: l.title, task: l.task, status: 'new', ...s, files: sid ? await ofSubmission(sid) : [] };
 }
-export async function submit(user, id, answer) {
+export async function submit(user, id, answer, file_ids = []) {
   const l = await lessonFor(user, id); need(l.task, 'Bu darsda vazifa yoʻq', 404);
-  answer = need(str(answer, 20000), 'Avval javob yozing');
-  const s = await one(`insert into submissions(lesson_id,user_id,answer) values($1,$2,$3) on conflict(user_id,lesson_id) do update set answer=$3,status='wait',ai_score=null,ai_feedback=null,feedback=null,created_at=now() where submissions.status='fix' returning id`, [id, user.id, answer]);
-  need(s, 'Bu vazifa allaqachon topshirilgan');
+  answer = str(answer, 20000); file_ids = Array.isArray(file_ids) ? [...new Set(file_ids)].slice(0, 5) : [];
+  if (!answer && !file_ids.length) throw new Err('Javob yozing yoki fayl qoʻshing');
+  const keep = []; for (const f of file_ids) keep.push((await one('select f.id from files f join submissions s on s.id=f.submission_id where f.id::text=$1 and s.user_id=$2 and s.lesson_id=$3', [String(f), user.id, id]) || await mine(user, String(f))).id);
+  const s = await tx(async () => { const s = await one(`insert into submissions(lesson_id,user_id,answer) values($1,$2,$3) on conflict(user_id,lesson_id) do update set answer=$3,status='wait',ai_score=null,ai_feedback=null,feedback=null,created_at=now() where submissions.status='fix' returning id`, [id, user.id, answer]);
+    need(s, 'Bu vazifa allaqachon topshirilgan');
+    await q('update files set submission_id=null where submission_id=$1 and not id=any($2::uuid[])', [s.id, keep]); if (keep.length) await q('update files set submission_id=$1 where id=any($2::uuid[])', [s.id, keep]);
+    return s; });
   const g = await award(user.id, 'hw:' + id, 50);
   await notify(await staff('curator'), { kind: 'review', title: `Yangi vazifa: ${user.name}`, body: l.title, link: 'tekshiruv/' + s.id });
-  if (await ai.aiOn()) ai.review({ lesson: l, answer }).then(r => q(`update submissions set ai_score=$2, ai_feedback=$3 where id=$1 and answer=$4`, [s.id, Math.min(100, Math.max(0, r.score)), r.feedback, answer])).catch(e => console.error('review', e.message));
+  if (answer && await ai.aiOn()) ai.review({ lesson: l, answer }).then(r => q(`update submissions set ai_score=$2, ai_feedback=$3 where id=$1 and answer=$4`, [s.id, Math.min(100, Math.max(0, r.score)), r.feedback, answer])).catch(e => console.error('review', e.message));
   return { points: g[0]?.amount || 0 };
 }
 export async function ranking(user) {
@@ -118,7 +124,7 @@ export async function askCurator(user, id, body) { await lessonFor(user, id); co
 
 /* ---------- Kurator ---------- */
 export const reviews = () => q(`select s.id,u.name,l.title from submissions s join users u on u.id=s.user_id join lessons l on l.id=s.lesson_id where s.status='wait' order by s.created_at`);
-export const reviewOne = async id => need(await one(`select s.id,u.name,l.title,l.task,s.answer,s.ai_score,s.ai_feedback from submissions s join users u on u.id=s.user_id join lessons l on l.id=s.lesson_id where s.id=$1 and s.status='wait'`, [id]), 'Allaqachon tekshirilgan', 404);
+export const reviewOne = async id => { const r = need(await one(`select s.id,u.name,l.title,l.task,s.answer,s.ai_score,s.ai_feedback from submissions s join users u on u.id=s.user_id join lessons l on l.id=s.lesson_id where s.id=$1 and s.status='wait'`, [id]), 'Allaqachon tekshirilgan', 404); return { ...r, files: await ofSubmission(id) }; };
 export async function grade(actor, id, { status, feedback }) {
   if (!['ok', 'fix'].includes(status)) throw new Err('Holat notoʻgʻri');
   if (status === 'fix') need(str(feedback), 'Nimani tuzatish kerakligini yozing');
@@ -201,7 +207,11 @@ export async function move(kind, id, dir) {
     for (const [k, x] of all.entries()) await q(`update ${t} set position=$2 where id=$1`, [x.id, k]);
   });
 }
-export const setVideo = async (id, file) => need(await one('update lessons set video=$2 where id=$1 returning id', [id, { provider: 'file', id: file }]), 'Dars topilmadi', 404);
+export async function setVideo(id, file) {
+  const drop = f => fsp.rm(path.join(UPLOADS, f), { force: true }), old = await one('select video from lessons where id=$1', [id]);
+  if (!old) { await drop(file); throw new Err('Dars topilmadi', 404); }
+  await q('update lessons set video=$2 where id=$1', [id, { provider: 'file', id: file }]); if (old.video?.provider === 'file') await drop(old.video.id);
+}
 
 /* ---------- Jamoa ---------- */
 export const team = () => q(`select id,name,phone,role,ext,active from users where role<>'student' and active order by array_position(array['founder','seller','curator'],role),name`);

@@ -11,10 +11,12 @@ export const SERVICES = {
   pbx: { name: 'OnlinePBX', fields: [F('domain', 'Domen, masalan nuvi.onpbx.ru', false), F('api_key', 'API kalit')], hook: '/hooks/pbx' },
   payme: { name: 'Payme', fields: [F('merchant', 'Kassa ID', false), F('key', 'Kassa kaliti')], hook: '/hooks/payme' },
   click: { name: 'Click', fields: [F('service_id', 'Service ID', false), F('merchant_id', 'Merchant ID', false), F('secret', 'Secret key')], hook: '/hooks/click' },
+  uzum: { name: 'Uzum Bank', fields: [F('service_id', 'Service ID', false), F('login', 'Webhook login', false), F('password', 'Webhook parol')], hook: '/hooks/uzum' },
   email: { name: 'Email', fields: [F('user', 'Email manzil', false), F('pass', 'Ilova paroli'), F('smtp', 'SMTP server, masalan smtp.gmail.com', false), F('imap', 'IMAP server, masalan imap.gmail.com', false)] },
   sms: { name: 'SMS (Eskiz)', fields: [F('email', 'Email', false), F('password', 'Parol')] },
   drm: { name: 'Video DRM (VdoCipher)', fields: [F('secret', 'API secret key')] },
   stt: { name: 'Qoʻngʻiroqni matnga aylantirish (ElevenLabs)', fields: [F('key', 'ElevenLabs API kaliti')] },
+  s3: { name: 'Zaxira xotira (S3)', fields: [F('endpoint', 'Endpoint, https:// bilan', false), F('region', 'Region, masalan auto', false), F('bucket', 'Bucket nomi', false), F('key', 'Access key ID', false), F('secret', 'Secret access key')] },
   ai: { name: 'AI ustoz (Claude)', fields: [F('key', 'Claude API kaliti')] },
 };
 export const base = () => (process.env.PUBLIC_URL || 'http://localhost:' + (process.env.PORT || 3000)).replace(/\/$/, '');
@@ -24,9 +26,9 @@ export async function config(key) {
   if (key === 'ai' && process.env.ANTHROPIC_API_KEY) return { key: process.env.ANTHROPIC_API_KEY };
   return null;
 }
-export async function http(url, { json, form, headers = {}, method, timeout = 10000 } = {}) {
-  const r = await fetch(url, { method: method || (json || form ? 'POST' : 'GET'), signal: AbortSignal.timeout(timeout),
-    headers: { ...(json ? { 'content-type': 'application/json' } : {}), ...headers }, body: json ? JSON.stringify(json) : form ? new URLSearchParams(form) : undefined });
+export async function http(url, { json, form, data, headers = {}, method, timeout = 10000 } = {}) {
+  const r = await fetch(url, { method: method || (json || form || data ? 'POST' : 'GET'), signal: AbortSignal.timeout(timeout),
+    headers: { ...(json ? { 'content-type': 'application/json' } : {}), ...headers }, body: json ? JSON.stringify(json) : form ? new URLSearchParams(form) : data });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Err('Xizmat javob bermadi', 502), { detail: d, code: r.status });
   return d;
@@ -34,7 +36,8 @@ export async function http(url, { json, form, headers = {}, method, timeout = 10
 export const markOk = key => q('update integrations set last_error=null, error_at=null where key=$1 and last_error is not null', [key]);
 export const markBad = (key, e) => q('update integrations set last_error=$2, error_at=now() where key=$1', [key, String(e?.detail?.description || e?.detail?.error?.message || e?.message || e).slice(0, 200)]);
 const TG = () => process.env.TELEGRAM_API || 'https://api.telegram.org';
-export const telegram = (tok, method, json) => http(`${TG()}/bot${tok}/${method}`, { json });
+export const telegram = (tok, method, json) => http(`${TG()}/bot${tok}/${method}`, json instanceof FormData ? { data: json, timeout: 60000 } : { json });
+export const telegramFile = async (tok, file_id) => `${TG()}/file/bot${tok}/${(await telegram(tok, 'getFile', { file_id })).result.file_path}`;
 
 export async function list() {
   const rows = await q('select key,config,last_error,error_at from integrations'), have = Object.fromEntries(rows.map(r => [r.key, open(r.config)]));
@@ -60,6 +63,7 @@ export async function connectService(key, input) {
     c.username = me.result.username; c.hook = token(24);
     if (base().startsWith('https')) await telegram(c.token, 'setWebhook', { url: base() + '/hooks/telegram', secret_token: c.hook, allowed_updates: ['message'] });
   }
+  if (key === 's3') await (await import('./backup.js')).checkS3(c);
   if (key === 'email') await (await import('./mail.js')).check(c);
   await q('insert into integrations(key,config) values($1,$2) on conflict(key) do update set config=$2, updated_at=now(), last_error=null, error_at=null', [key, seal(c)]);
 }
