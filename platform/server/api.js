@@ -19,6 +19,8 @@ import { productOf, urls } from './products.js';
 import * as files from './files.js';
 import * as push from './push.js';
 import * as backup from './backup.js';
+import * as sites from './sites.js';
+import cors from './cors.js';
 import fsp from 'node:fs/promises';
 
 export const api = Router();
@@ -41,6 +43,9 @@ api.get('/v1/leads', h(req => core.listLeads(req.user, { search: str(req.query.s
 api.get('/v1/schema', h(() => core.schema()));
 api.post('/v1/leads', h(req => core.createLead(req.user, { ...req.body, owner_id: undefined, source: 'api' })));
 api.patch('/v1/leads/:id', h(async req => ({ id: await core.updateLead(req.user, id(req), req.body) })));
+
+/* Ommaviy: saytlar shu yerdan tahrirlangan matnni oladi */
+api.get('/site-content/:site', limit(6000), cors, h(async (req, res) => { res.set('cache-control', 'public, max-age=30'); return sites.published(req.params.site); }));
 
 /* CSRF: begona sayt bu sarlavhani qoʻsha olmaydi */
 api.use((req, res, next) => ['GET', 'HEAD'].includes(req.method) || req.get('x-nuvi') === '1' ? next() : res.status(403).json({ error: 'Ruxsat yoʻq' }));
@@ -157,6 +162,9 @@ api.get('/team', boss, h(() => learn.team()));
 api.post('/team', boss, h(req => learn.saveMember(req.user, req.body)));
 api.get('/settings', boss, h(async () => Object.fromEntries(await Promise.all(['rules', 'plan', 'protect', 'tutor', 'tools'].map(async k => [k, await core.setting(k)])))));
 api.patch('/settings/:key', boss, h(req => core.saveSetting(req.params.key, req.body, req.user)));
+api.get('/sites', boss, h(() => sites.listSites()));
+api.get('/sites/:site/:page', boss, h(req => sites.sitePage(req.params.site, req.params.page)));
+api.put('/sites/:site/:page', boss, h(req => sites.saveSite(req.user, req.params.site, req.params.page, req.body.values)));
 api.get('/integrations', boss, h(async () => ({ services: await list(), keys: await q('select id,name,created_at,used_at from api_keys order by id'), hooks: await q('select id,url,last_status from webhooks order by id') })));
 api.put('/integrations/:key', boss, h(async req => { await connectService(req.params.key, req.body); await core.audit(req.user, 'ulanish', req.params.key); }));
 api.delete('/integrations/:key', boss, h(async req => { await disconnectService(req.params.key); await core.audit(req.user, 'uzish', req.params.key); }));

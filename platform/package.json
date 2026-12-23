@@ -12,7 +12,7 @@
     "code": "node server/code.js",
     "test": "node --test --test-concurrency=6 test/*.test.js",
     "test:api": "node --test --test-concurrency=5 test/complete.test.js test/full.test.js test/files.test.js test/access.test.js test/crm.test.js test/hooks.test.js test/learn.test.js",
-    "test:ui": "node --test --test-concurrency=3 test/ui.test.js test/windows.test.js test/tools.test.js"
+    "test:ui": "node --test --test-concurrency=3 test/ui.test.js test/windows.test.js test/tools.test.js test/sites.test.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

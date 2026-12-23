@@ -13,13 +13,13 @@ const day=d=>d?dayName(ymd(d)):'Hali kirmagan';
 const ago=d=>{const m=Math.floor((Date.now()-new Date(d))/6e4);return m<1?'hozir':m<60?m+' daq':m<1440?Math.floor(m/60)+' soat':Math.floor(m/1440)+' kun'};
 
 let ME=null,D=null,S={app:'',view:'',arg:'',open:0,chat:0,q:'',fm:'',pipe:0,tag:'',company:'',cur:0,callf:'all'};
-const NAV={bugun:['Bugun','day'],lidlar:['Lidlar','board'],suhbatlar:['Suhbatlar','chat'],qongiroqlar:['Qoʻngʻiroqlar','phone'],kompaniyalar:['Kompaniyalar','home'],tolovlar:['Toʻlovlar','pay'],hisobot:['Hisobot','chart'],darslar:['Darslar','play'],vazifalar:['Vazifalar','task'],reyting:['Reyting','cup'],tekshiruv:['Tekshiruv','task'],savollar:['Savollar','chat'],oquvchilar:['Oʻquvchilar','users'],kurslar:['Kurslar','book'],umumiy:['Umumiy','chart'],jamoa:['Jamoa','users'],sozlama:['Sozlamalar','gear']};
+const NAV={bugun:['Bugun','day'],lidlar:['Lidlar','board'],suhbatlar:['Suhbatlar','chat'],qongiroqlar:['Qoʻngʻiroqlar','phone'],kompaniyalar:['Kompaniyalar','home'],tolovlar:['Toʻlovlar','pay'],hisobot:['Hisobot','chart'],darslar:['Darslar','play'],vazifalar:['Vazifalar','task'],reyting:['Reyting','cup'],tekshiruv:['Tekshiruv','task'],savollar:['Savollar','chat'],oquvchilar:['Oʻquvchilar','users'],kurslar:['Kurslar','book'],umumiy:['Umumiy','chart'],jamoa:['Jamoa','users'],saytlar:['Saytlar','web'],sozlama:['Sozlamalar','gear']};
 const co=()=>ME?.companies?['kompaniyalar']:[];
 const ROLES={
  seller:['Sotuvchi',()=>({CRM:['bugun','lidlar','suhbatlar','qongiroqlar',...co()]})],
  student:['Oʻquvchi',()=>({Academy:['darslar','vazifalar','reyting']})],
  curator:['Kurator',()=>({Academy:['tekshiruv','savollar','oquvchilar']})],
- founder:['Asoschi',()=>({Boshqaruv:['umumiy','jamoa','sozlama'],CRM:['lidlar','suhbatlar','qongiroqlar','tolovlar','hisobot',...co()],Academy:['oquvchilar','kurslar','tekshiruv','savollar']})]};
+ founder:['Asoschi',()=>({Boshqaruv:['umumiy','jamoa','saytlar','sozlama'],CRM:['lidlar','suhbatlar','qongiroqlar','tolovlar','hisobot',...co()],Academy:['oquvchilar','kurslar','tekshiruv','savollar']})]};
 /** Alohida domenda faqat oʻsha mahsulot koʻrinadi. */
 const allApps=()=>ROLES[ME.user.role][1]();
 const apps=()=>{const a=allApps();return S.product&&a[S.product]?{[S.product]:a[S.product]}:a};

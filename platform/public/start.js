@@ -27,7 +27,7 @@ const pipeRead=()=>{D.name=val('pp-name');D.stages.forEach((s,i)=>s.name=val('ps
 const autoRead=()=>{const a=D.a;a.name=val('au-name');a.trigger=$('#au-trg').value;if($('#au-stage'))a.stage_id=+$('#au-stage').value;a.stop_on_reply=$('#au-stop').checked;a.active=$('#au-on').checked;a.steps.forEach((s,i)=>{const e=$('#sv-'+i);if(!e)return;if(s.do==='send')s.text=e.value;if(s.do==='tag')s.tag=e.value;if(s.do==='stage')s.stage_id=+e.value;if(s.do==='wait')s.minutes=(+e.value||0)*+$('#su-'+i).value})};
 const secret=(t,v,s)=>modal(`<div><h1>${t}</h1><p>${s}</p><code class="quote">${esc(v)}</code><button class="btn p" data-a="copy" data-v="${esc(v)}">Nusxalash</button></div>`);
 
-const A={...M,resend:()=>F.login(),reload:()=>load(),go:v=>{closeD();go(v)},mclose:shut,close:closeD,relogin:()=>gate(0),
+const A={...M,sitereset:v=>{const t=$('#sx-'+v);t.value=D.fields[v].value;t.dispatchEvent(new Event('input',{bubbles:true}));t.focus()},resend:()=>F.login(),reload:()=>load(),go:v=>{closeD();go(v)},mclose:shut,close:closeD,relogin:()=>gate(0),
 apps:(v,b)=>{const m=$('#menu');if(b._w){b._w=0;return}place(b,m);b.setAttribute('aria-expanded','true');m.ontoggle=e=>b.setAttribute('aria-expanded',e.newState==='open')},
 logout:async()=>{await pushOff(1);await post('/logout');shut();S.dirty=0;es?.close();ME={user:null};S.expired='';location.hash='';gate()},
 lead:v=>{if(S.sel){const i=+v;S.sel.has(i)?S.sel.delete(i):S.sel.add(i);return draw(1)}return openLead(v)},undo:async()=>{const f=undo;clearToast();if(f){await f();toast('Qaytarildi');load(1);refreshMe()}},unfilter:()=>{S.q=S.tag=S.fm=S.company='';load(1)},cur:v=>{S.cur=+v;$('#board').innerHTML=board(D)},callf:v=>{S.callf=v;draw(1)},chat:v=>{S.chat=+v;load(1)},nocompany:()=>{S.company='';load(1)},
@@ -63,6 +63,7 @@ newkey:()=>modal(`<form novalidate data-f="key"><h1>Yangi kalit</h1>${f('Qaysi d
 copy:v=>navigator.clipboard.writeText(v).then(()=>toast('Nusxalandi'),()=>toast('Nusxalab boʻlmadi, qoʻlda belgilang'))};
 
 const F={
+site:async()=>{const v=siteEdits();if(!v.length)return toast('Oʻzgargan matn yoʻq');try{const r=await put(`/sites/${D.site}/${D.id}`,{values:Object.fromEntries(v)});toast(`${r.saved} ta matn saqlandi`,0,1)}catch(e){const i=D.fields.findIndex(x=>x.id===e.d?.field);if(i>=0){const t=$('#sx-'+i);setTimeout(()=>{mark(t,e.message);t.focus()});throw new ApiError('',e.s)}throw e}await load(1)},
 login:async()=>{ph=val('lg-phone')||ph;const r=await post('/login/start',{phone:ph});lk=r.sent==='link'?`Kod Telegram’da keladi. <a href="${esc(r.url)}" target="_blank" rel="noopener">Botni oching</a> va raqamingizni yuboring.`:r.sent==='sms'?'Kodni SMS orqali yubordik.':r.sent==='log'?'Kod server jurnaliga yozildi. Uni loyiha egasi koʻradi.':r.sent==='dev'?`Sinov rejimi. Kod: ${r.code}`:'Kodni Telegram botimiz yubordi.';gate(1)},
 code:async()=>{await post('/login/verify',{phone:ph,code:val('lg-code')});const b=S.expired;S.expired='';if(b)history.replaceState(null,'','#'+b);await start()},
 myname:async()=>{await patch('/profile',{name:val('my-name')});shut();toast('Saqlandi');refreshMe()},

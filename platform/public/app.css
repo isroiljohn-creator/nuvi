@@ -271,3 +271,7 @@ kbd{font:500 12px/16px Inter;margin-left:auto;border:1px solid var(--line);borde
 .chip{display:flex;align-items:center;gap:12px;background:var(--pan);border-radius:12px;padding:0 0 0 16px;min-height:44px;margin-bottom:8px}.chip span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip .btn{background:none}#attc{padding:0 16px}#attc:empty{display:none}#attc .chip{margin:8px 0 0}
 
 .pal .rows,.mrg .rows{height:min(50vh,416px);max-height:none;overflow-y:auto;align-content:start}
+.sfx .row{min-height:0;align-items:start;gap:16px;margin-top:4px}.sfx .btn.t{min-height:32px;flex:none}.sfx [hidden],.sfx[hidden]{display:none}
+.sbar{position:sticky;bottom:0;padding:16px 0;margin-top:32px;background:var(--bg)}.sbar .btn{width:100%}
+.sfx :is(input,textarea){scroll-margin-block:100px}
+@media(max-width:900px){.sbar{bottom:calc(64px + env(safe-area-inset-bottom,0px))}.sfx :is(input,textarea){scroll-margin-block:160px}}
