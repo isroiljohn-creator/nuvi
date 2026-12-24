@@ -18,7 +18,7 @@ export async function sendPush() {
   for (let i = 0; i < 30; i++) {
     const n = await one(`update notifications set push_at=now() where id=(select id from notifications n where push_at is null and read_at is null and created_at>now()-interval '1 hour' and exists(select 1 from push_subs p where p.user_id=n.user_id and p.created_at<=n.created_at) order by id limit 1 for update skip locked) returning *`);
     if (!n) return;
-    const k = await keys(), b = base(), msg = JSON.stringify({ id: n.id, title: n.title, body: n.body, link: n.link.startsWith('lead-') ? 'lidlar/' + n.link.slice(5) : n.link });
+    const k = await keys(), b = base(), msg = JSON.stringify({ id: n.id, title: n.title, body: n.body.slice(0, 300), link: n.link.startsWith('lead-') ? 'lidlar/' + n.link.slice(5) : n.link });
     for (const s of await q('select * from push_subs where user_id=$1', [n.user_id])) try {
       const d = webpush.generateRequestDetails({ endpoint: s.endpoint, keys: s.keys }, msg, { TTL: 3600, vapidDetails: { subject: b.startsWith('https') ? b : 'mailto:push@localhost', ...k } });
       delete d.headers['Content-Length'];

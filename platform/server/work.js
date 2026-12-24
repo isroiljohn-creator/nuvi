@@ -17,7 +17,7 @@ export async function addTask(actor, lead_id, { kind = 'call', body = '', due_at
   const l = await getLead(actor, lead_id), at = new Date(due_at);
   need(Object.hasOwn(KINDS, kind), 'Ish turini tanlang'); if (!due_at || isNaN(at)) throw new Err('Ish vaqtini tanlang');
   return tx(async () => {
-    const t = await one('insert into tasks(lead_id,user_id,kind,body,due_at,created_by) values($1,$2,$3,$4,$5,$6) returning id', [lead_id, mine && actor.role === 'founder' ? actor.id : null, kind, str(body, 500), at, actor.id]);
+    const t = await one('insert into tasks(lead_id,user_id,kind,body,due_at,created_by) values($1,$2,$3,$4,$5,$6) returning id', [lead_id, mine && !own(actor) ? actor.id : null, kind, str(body, 500), at, actor.id]);
     await sync(lead_id); await audit(actor, 'ish', `${l.name}: ${KINDS[kind]}`);
     if (!mine && l.owner_id && l.owner_id !== actor.id) await notify(l.owner_id, { kind: 'task', title: `Yangi ish: ${KINDS[kind]}, ${l.name}`, body: str(body, 500), link: 'lead-' + lead_id });
     return t;

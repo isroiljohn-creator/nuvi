@@ -15,13 +15,14 @@ const day=d=>d?dayName(ymd(d)):'Hali kirmagan';
 const ago=d=>{const m=Math.floor((Date.now()-new Date(d))/6e4);return m<1?'hozir':m<60?m+' daq':m<1440?Math.floor(m/60)+' soat':Math.floor(m/1440)+' kun'};
 
 let ME=null,D=null,S={app:'',view:'',arg:'',open:0,chat:0,q:'',fm:'',pipe:0,tag:'',company:'',cur:0,callf:'all'};
-const NAV={bugun:['Bugun','day'],lidlar:['Lidlar','board'],ishlar:['Ishlar','task'],guruhlar:['Guruhlar','cal'],suhbatlar:['Suhbatlar','chat'],qongiroqlar:['Qoʻngʻiroq','phone'],kompaniyalar:['Kompaniyalar','home'],tolovlar:['Toʻlovlar','pay'],hisobot:['Hisobot','chart'],darslar:['Darslar','play'],vazifalar:['Vazifalar','task'],reyting:['Reyting','cup'],tekshiruv:['Tekshiruv','task'],savollar:['Savollar','chat'],oquvchilar:['Oʻquvchilar','users'],kurslar:['Kurslar','book'],umumiy:['Umumiy','chart'],jamoa:['Jamoa','users'],saytlar:['Saytlar','web'],sozlama:['Sozlamalar','gear']};
+const NAV={bugun:['Bugun','day'],lidlar:['Lidlar','board'],ishlar:['Ishlar','task'],guruhlar:['Guruhlar','cal'],suhbatlar:['Suhbatlar','chat'],qongiroqlar:['Qoʻngʻiroq','phone'],kompaniyalar:['Kompaniyalar','home'],tolovlar:['Toʻlovlar','pay'],hisobot:['Hisobot','chart'],darslar:['Darslar','play'],vazifalar:['Vazifalar','task'],reyting:['Reyting','cup'],tekshiruv:['Tekshiruv','task'],savollar:['Savollar','chat'],oquvchilar:['Oʻquvchilar','users'],kurslar:['Kurslar','book'],umumiy:['Umumiy','chart'],nazorat:['Nazorat','bolt'],natija:['Natijam','chart'],jamoa:['Jamoa','users'],saytlar:['Saytlar','web'],sozlama:['Sozlamalar','gear']};
 const co=()=>ME?.companies?['kompaniyalar']:[];
 const ROLES={
- seller:['Sotuvchi',()=>({CRM:['bugun','lidlar','ishlar','suhbatlar','qongiroqlar',...co()]})],
+ seller:['Sotuvchi',()=>({CRM:['bugun','lidlar','ishlar','suhbatlar','qongiroqlar','natija',...co()]})],
+ rop:['Sotuv rahbari',()=>({CRM:['nazorat','lidlar','ishlar','suhbatlar','qongiroqlar','hisobot',...co()]})],
  student:['Oʻquvchi',()=>({Academy:['darslar','vazifalar','reyting']})],
  curator:['Kurator',()=>({Academy:['tekshiruv','savollar','oquvchilar','guruhlar']})],
- founder:['Asoschi',()=>({Boshqaruv:['umumiy','jamoa','saytlar','sozlama'],CRM:['lidlar','ishlar','suhbatlar','qongiroqlar','tolovlar','hisobot',...co()],Academy:['oquvchilar','guruhlar','kurslar','tekshiruv','savollar']})]};
+ founder:['Asoschi',()=>({Boshqaruv:['umumiy','jamoa','saytlar','sozlama'],CRM:['lidlar','ishlar','suhbatlar','qongiroqlar','nazorat','tolovlar','hisobot',...co()],Academy:['oquvchilar','guruhlar','kurslar','tekshiruv','savollar']})]};
 /** Alohida domenda faqat oʻsha mahsulot koʻrinadi. */
 const allApps=()=>ROLES[ME.user.role][1]();
 const apps=()=>{const a=allApps();return S.product&&a[S.product]?{[S.product]:a[S.product]}:a};
@@ -55,7 +56,9 @@ const opts=(o,v)=>(Array.isArray(o)?o:Object.entries(o)).map(([k,t])=>`<option v
 const radio=(n,o,v,a)=>`<fieldset aria-label="${n}">${Object.entries(o).map(([k,t])=>`<label class="opt"><input type="radio" name="${n}" id="${n}-${k||'x'}" value="${k}" data-c="${a}"${k===String(v)?' checked':''}><span>${t}</span></label>`).join('')}</fieldset>`;
 const foot=b=>`<button class="btn p w">${b}</button>`;
 const f=(l,h)=>`<label class="f">${l}${h}</label>`;
-function side(){if(!ME.user)return;const R=ROLES[ME.user.role],P=apps(),A=Object.keys(P);if(!P[S.app]?.includes(S.view))S.app=A.find(a=>P[a].includes(S.view))||A[0];
+/** Sotuvchidan yuqori: hamma lidni koʻradi, sotuvchini almashtiradi. */
+const chief=()=>['founder','rop'].includes(ME.user.role);
+function side(){if(!ME.user)return;document.body.classList.toggle('pro',ME.user.role!=='student');const R=ROLES[ME.user.role],P=apps(),A=Object.keys(P);if(!P[S.app]?.includes(S.view))S.app=A.find(a=>P[a].includes(S.view))||A[0];
  $('#side').innerHTML=`<div class="brand">${word('currentColor')}${A.length>1?`<button data-a="apps" aria-expanded="false" aria-label="Mahsulot: ${S.app}">${S.app}${ic('down')}</button><div class="pop" id="menu" popover="auto">${A.map(a=>`<a href="#${P[a][0]}" data-app="${a}"${a===S.app?' aria-current="true"':''}>${a}${ic('check')}</a>`).join('')}</div>`:`<span>${S.app}</span>`}</div>
  <nav id="nav" aria-label="${S.app}">${P[S.app].map(k=>`<a href="#${k}"${k===S.view?' aria-current="page"':''}>${ic(NAV[k][1])}${NAV[k][0]}${ME[k]?`<i>${ME[k]}</i>`:''}</a>`).join('')}</nav>
  <div class="util"><button data-a="find" aria-label="Qidirish">${ic('find')}<span>Qidirish</span><kbd>/</kbd></button><button data-a="bell" aria-label="Xabarlar${ME.unread?`, ${ME.unread} ta yangi`:''}">${ic('bell')}<span>Xabarlar</span>${ME.unread?`<i>${ME.unread>99?'99+':ME.unread}</i>`:''}</button></div>
@@ -69,7 +72,7 @@ async function load(keep){const n=++seq,v=V[S.view+(S.arg&&V[S.view+'/']?'/':'')
 /** Doskada karta koʻchsa, eski joyidan yangisiga silliq boradi. */
 const spots=()=>new Map([...document.querySelectorAll('.card')].filter(e=>e.offsetParent).map(e=>[e.dataset.v,e.getBoundingClientRect()]));
 const glide=was=>{if(calm.matches||!was.size)return;for(const e of document.querySelectorAll('.card')){const r=e.offsetParent&&e.getBoundingClientRect();if(!r)continue;const o=was.get(e.dataset.v),kf=!o?[{opacity:0,transform:'translateY(16px)'},{opacity:1,transform:'none'}]:Math.abs(o.x-r.x)+Math.abs(o.y-r.y)>1?[{transform:`translate(${o.x-r.x}px,${o.y-r.y}px)`},{transform:'none'}]:0;if(kf)e.animate(kf,{duration:350,easing:'cubic-bezier(.16,1,.3,1)'})}};
-let et;function draw(keep){const was=keep?spots():new Map(),msgs=keep?document.querySelectorAll('#main .m').length:1e9;const M=$('#main');M.classList.toggle('enter',!keep);clearTimeout(et);if(!keep)et=setTimeout(()=>M.classList.remove('enter'),1800);const v=V[S.view+(S.arg&&V[S.view+'/']?'/':'')]||V[S.view],y=scrollY,kx=$('.kan')?.scrollLeft||0,h=$('#main').scrollTop;$('#main').innerHTML=v[1](D);if($('.kan'))$('.kan').scrollLeft=kx;scrollTo(0,keep?y:0);document.querySelectorAll('.msgs').forEach(m=>m.scrollTop=m.scrollHeight);glide(was);const ms=document.querySelectorAll('#main .m');if(ms.length>msgs)ms[ms.length-1].classList.add('new');if(!keep&&S.moved){S.moved=0;M.focus({preventScroll:true})}if(S.focusQ&&$('#q')){S.focusQ=0;$('#q').focus()}}
+let et;function draw(keep){const was=keep?spots():new Map(),msgs=keep?document.querySelectorAll('#main .m').length:1e9;const M=$('#main');M.classList.toggle('enter',!keep);clearTimeout(et);if(!keep)et=setTimeout(()=>M.classList.remove('enter'),1800);const v=V[S.view+(S.arg&&V[S.view+'/']?'/':'')]||V[S.view],y=scrollY,kx=$('.kan')?.scrollLeft||0,cy=new Map([...document.querySelectorAll('.col')].map(c=>[c.dataset.stage,c.scrollTop])),h=$('#main').scrollTop;$('#main').innerHTML=v[1](D);if($('.kan'))$('.kan').scrollLeft=kx;if(keep)document.querySelectorAll('.col').forEach(c=>c.scrollTop=cy.get(c.dataset.stage)||0);scrollTo(0,keep?y:0);document.querySelectorAll('.msgs').forEach(m=>m.scrollTop=m.scrollHeight);glide(was);const ms=document.querySelectorAll('#main .m');if(ms.length>msgs)ms[ms.length-1].classList.add('new');if(!keep&&S.moved){S.moved=0;M.focus({preventScroll:true})}if(S.focusQ&&$('#q')){S.focusQ=0;$('#q').focus()}}
 const T=$('#toast');for(const d of document.querySelectorAll('dialog'))d.addEventListener('close',()=>document.body.append(T));
 // Xabar har doim eng ustki oynada tursin: oyna qayta chizilsa ham yoʻqolmaydi
 const liftToast=()=>($('#modal[open]')||$('#drawer[open]')||document.body).append(T);

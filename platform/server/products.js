@@ -1,7 +1,7 @@
 // Har mahsulot oʻz domenida: CRM_URL, ACADEMY_URL, ADMIN_URL. Berilmasa, hammasi bitta manzilda ishlaydi.
 import { Err } from './util.js';
 import { base } from './integrations.js';
-const P = { CRM: { env: 'CRM_URL', name: 'nuvi CRM', roles: ['seller', 'founder'], views: /^(lead-|bugun|lidlar|suhbatlar|qongiroqlar|kompaniyalar|tolovlar|hisobot|ishlar)/ }, Academy: { env: 'ACADEMY_URL', name: 'nuvi Academy', roles: ['student', 'curator', 'founder'], views: /^(darslar|vazifalar|reyting|tekshiruv|savollar|oquvchilar|kurslar|guruhlar)/ }, Boshqaruv: { env: 'ADMIN_URL', name: 'nuvi boshqaruv', roles: ['founder'], views: /^(umumiy|jamoa|saytlar|sozlama)/ } };
+const P = { CRM: { env: 'CRM_URL', name: 'nuvi CRM', roles: ['seller', 'rop', 'founder'], views: /^(lead-|nazorat|natija|bugun|lidlar|suhbatlar|qongiroqlar|kompaniyalar|tolovlar|hisobot|ishlar)/ }, Academy: { env: 'ACADEMY_URL', name: 'nuvi Academy', roles: ['student', 'curator', 'founder'], views: /^(darslar|vazifalar|reyting|tekshiruv|savollar|oquvchilar|kurslar|guruhlar)/ }, Boshqaruv: { env: 'ADMIN_URL', name: 'nuvi boshqaruv', roles: ['founder'], views: /^(umumiy|jamoa|saytlar|sozlama)/ } };
 const url = k => ((P[k] && process.env[P[k].env]) || '').replace(/\/$/, '');
 export const urls = () => Object.fromEntries(Object.keys(P).filter(url).map(k => [k, url(k)]));
 export const productOf = req => Object.keys(P).find(k => url(k) && new URL(url(k)).hostname === req.hostname) || null;

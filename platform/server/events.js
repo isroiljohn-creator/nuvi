@@ -45,8 +45,8 @@ export async function tick(now = Date.now()) {
       (a.trigger='late' and exists(select 1 from enrollments e where e.lead_id=l.id and e.due_at<now()-interval '1 day' and e.price>(select coalesce(sum(amount),0) from payments p where p.enrollment_id=e.id and refunded_at is null)))
       or (a.trigger='silent' and l.waiting_since is null and (select dir='out' and created_at<now()-interval '1 day' and created_at>now()-interval '7 days' from messages m where m.lead_id=l.id and dir<>'sys' order by id desc limit 1))) on conflict do nothing`);
   let n = 0; while (n < 100 && await step(now)) n++;
-  const cohort = await import('./cohort.js'), work = await import('./work.js');
-  for (const f of [flush, reminders, cohort.lessonReminders, work.taskReminders, function broadcasts() { return work.sendBroadcasts(now); }, deliver]) await f().catch(e => console.error(f.name, e.message)); // biri yiqilsa, qolgani ishlaydi
+  const cohort = await import('./cohort.js'), work = await import('./work.js'), rop = await import('./rop.js');
+  for (const f of [flush, reminders, cohort.lessonReminders, work.taskReminders, function control() { return rop.control(now); }, function dailyReports() { return rop.dailyReports(now); }, function broadcasts() { return work.sendBroadcasts(now); }, deliver]) await f().catch(e => console.error(f.name, e.message)); // biri yiqilsa, qolgani ishlaydi
   return n;
 }
 async function step(now) {
@@ -116,6 +116,13 @@ async function sendTelegram() {
     await telegram(c.token, 'sendMessage', { chat_id: n.telegram_id, text: [n.title, n.body, linkTo(n.link)].filter(Boolean).join('\n'), link_preview_options: { is_disabled: true } }).catch(e => console.error('tg note', e.message));
   }
 }
+/** Soʻzlarni gapiruvchilar boʻyicha qatorlarga yigʻadi: «A: ...», «B: ...». */
+export function dialog({ text = '', words = [] }) {
+  const ids = [...new Set(words.map(w => w.speaker_id).filter(Boolean))]; if (ids.length < 2) return String(text || '').trim();
+  const out = []; let who;
+  for (const w of words) { if (w.speaker_id && w.speaker_id !== who) { who = w.speaker_id; out.push(`${String.fromCharCode(65 + ids.indexOf(who) % 26)}: `); } if (out.length) out[out.length - 1] += w.text; }
+  return out.map(x => x.trim()).join('\n');
+}
 /** Uzoq ishlaydi, shuning uchun alohida navbatda. */
 export async function summarize() {
   const { config, markOk, markBad } = await import('./integrations.js'), stt = await config('stt'), ai = await import('./ai.js');
@@ -123,10 +130,13 @@ export async function summarize() {
   const c = await one(`update calls set tries=tries+1 where id=(select id from calls where record_url is not null and summary is null and tries<3 and seconds>=10 and created_at>now()-interval '3 days' order by id limit 1 for update skip locked) returning *`);
   if (!c) return;
   try {
-    const f = new FormData(); f.append('model_id', 'scribe_v1'); f.append('cloud_storage_url', c.record_url);
+    const f = new FormData(); f.append('model_id', 'scribe_v1'); f.append('diarize', 'true'); f.append('cloud_storage_url', c.record_url);
     const r = await fetch(`${process.env.STT_API || 'https://api.elevenlabs.io'}/v1/speech-to-text`, { method: 'POST', headers: { 'xi-api-key': stt.key }, body: f, signal: AbortSignal.timeout(120000) });
     if (!r.ok) throw new Error('ElevenLabs HTTP ' + r.status);
-    const text = String((await r.json()).text || '').slice(0, 30000); await markOk('stt');
-    await q('update calls set summary=$2 where id=$1', [c.id, text ? (await ai.callSummary(text)).summary : 'Yozuvda gap topilmadi.']);
+    const text = dialog(await r.json()).slice(0, 30000); await markOk('stt');
+    if (!text) return void await q('update calls set summary=$2 where id=$1', [c.id, 'Yozuvda gap topilmadi.']);
+    await q('update calls set transcript=$2 where id=$1', [c.id, text]);
+    const v = await (await import('./rop.js')).rateCall(text);
+    await q('update calls set summary=$2,checks=$3,score=$4 where id=$1', [c.id, v.summary, JSON.stringify(v.checks), v.score]);
   } catch (e) { console.error('summary', e.message); await markBad('stt', e); }
 }

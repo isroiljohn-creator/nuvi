@@ -40,3 +40,13 @@ test('ommaviy xabar, reja, hisobot; telefonda sigʻadi', { skip }, async () => {
   await p.nav('hisobot'); await p.locator('main', { hasText: 'rejaning 60%' }).waitFor(); await shot(p, 'hisobot'); await p.pick('per', 'Shu yil'); await p.locator('main', { hasText: 'Voronka' }).waitFor(); await shot(p, 'hisobot-yil'); await p.context().close();
   const m = await open('900000001', true); for (const v of ['guruhlar', 'guruhlar/1', 'ishlar', 'lidlar', 'hisobot', 'oquvchilar', 'kurslar', 'kurslar/tahlil', 'kurslar/imtihon-1', 'sozlama/javob']) { await m.nav(v); await fits(m, v); await shot(m, 'm-' + v.replace('/', '-')); } await m.context().close();
 });
+test('doska: 100 tadan ortiq karta «Yana koʻrsatish» bilan ochiladi', { skip }, async () => {
+  await t.q(`insert into leads(name,source,stage_id) select 'Navbat '||i,'manual',(select id from stages where kind='open' order by position,id limit 1) from generate_series(1,130) i`);
+  const p = await open('900000001'); await p.nav('lidlar'); const col = p.locator('.col').first(), n = Number(await col.locator('h2 .dim').textContent());
+  assert.ok(n >= 130); assert.equal(await col.locator('.card').count(), 100); await shot(p, 'doska-kop');
+  // Sahifa uzaymaydi, ustun oʻzi aylanadi, qayta chizilganda joyi saqlanadi
+  for (const [w, h] of [[1440, 900], [1024, 700], [800, 1000]]) { await p.setViewportSize({ width: w, height: h }); await shot(p, 'doska-' + w); assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1 && document.querySelector('.col').scrollHeight > document.querySelector('.col').clientHeight), `${w}: sahifa pastga choʻzilgan`); }
+  await p.setViewportSize({ width: 1440, height: 900 }); const top = await col.evaluate(c => { c.scrollTop = 1500; draw(1); return document.querySelector('.col').scrollTop; }); assert.equal(top, 1500); await shot(p, 'doska-aylangan');
+  await col.locator('[data-a=morecards]').click(); await p.waitForFunction(n => document.querySelectorAll('.col .card').length >= n, n);
+  assert.equal(await col.locator('.card').count(), n); assert.equal(await col.locator('[data-a=morecards]').count(), 0); await p.context().close();
+});

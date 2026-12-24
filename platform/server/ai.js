@@ -47,4 +47,16 @@ export const suggest = ({ lead, courses, log }) => ask(
   `Siz nuvi sotuvchisi uchun mijozga javob qoralamasini yozasiz. ${STYLE} Koʻpi bilan 3 gap, oxirida bitta savol. Faqat quyidagi maʼlumotga tayaning, narx, chegirma, sana yoki vaʼdani toʻqimang.\n${courses.map(c => `${c.title}: ${c.price} soʻm`).join('\n')}`,
   [{ role: 'user', content: `Mijoz: ${lead.name}. Qiziqqan kursi: ${lead.course || 'nomaʼlum'}.\n<suhbat>\n${log.map(m => `${m.dir === 'in' ? 'Mijoz' : 'Biz'}: ${m.body}`).join('\n')}\n</suhbat>\nJavob qoralamasini yozing.` }]);
 
-export const callSummary = text => ask(z.object({ summary: z.string() }), `Sotuv qoʻngʻirogʻi matnidan sotuvchi uchun xulosa yozasiz. ${STYLE} Koʻpi bilan 3 gap: mijoz nima xohlaydi, eʼtirozi nima, keyingi qadam. Matnda yoʻq narsani qoʻshmang.`, [{ role: 'user', content: `<qoʻngʻiroq>\n${text}\n</qoʻngʻiroq>` }]);
+export const callReview = (text, list) => ask(
+  z.object({ summary: z.string(), checks: z.array(z.object({ n: z.number().int().describe('band raqami'), result: z.enum(['yes', 'no', 'na']).describe('na: bu band shu suhbatga tegishli emas, masalan mijoz eʼtiroz bildirmagan'), note: z.string().describe('bitta qisqa gap: nega shunday'), quote: z.string().describe('matndan soʻzma-soʻz koʻchirilgan qisqa parcha, boʻlmasa boʻsh') })) }),
+  `Siz sotuv boʻlimi rahbarisiz. Qoʻngʻiroq matnidan xulosa yozasiz va sotuvchi ishini skript bandlari boʻyicha tekshirasiz. ${STYLE}
+Xulosa koʻpi bilan 3 gap: mijoz nima xohlaydi, eʼtirozi nima, keyingi qadam. Matnda yoʻq narsani qoʻshmang.
+Matn avtomatik yozilgan: kim sotuvchi, kim mijoz ekanini mazmunidan aniqlang, eshitish xatolari uchun sotuvchini ayblamang. Har band uchun bitta natija bering.
+<skript>\n${list.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n</skript>`,
+  [{ role: 'user', content: `<qoʻngʻiroq>\n${text}\n</qoʻngʻiroq>` }]);
+
+export const coach = ({ name, script, text }) => ask(
+  z.object({ good: z.string().describe('bitta gap: nima yaxshi chiqyapti'), mistakes: z.array(z.object({ title: z.string().describe('xato, bir necha soʻz'), client: z.string().describe('mijoz ismi'), example: z.string().describe('sotuvchining xato gapi yoki mijozning javobsiz qolgan gapi, matndan soʻzma-soʻz'), better: z.string().describe('oʻrniga nima deyish kerak edi, tayyor gap') })).describe('eng qimmatga tushayotgan 1–3 xato'), practice: z.string().describe('shu hafta mashq qilinadigan bitta aniq ish') }),
+  `Siz sotuv boʻlimi rahbarisiz. ${name} ismli sotuvchining oʻtgan haftadagi suhbatlarini tahlil qilasiz. ${STYLE} Hurmat bilan, aniq yozing. Faqat suhbatlarda bir necha marta takrorlangan yoki sotuvni toʻxtatgan xatolarni ayting. Kursning narxi, chegirma yoki shartini toʻqimang.
+<skript>\n${script.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n</skript>`,
+  [{ role: 'user', content: text }], 'medium');

@@ -37,7 +37,7 @@ const send = (res, f) => {
 };
 export async function view(req, res) {
   const f = /^[0-9a-f-]{36}$/.test(req.params.id) && await one('select f.*, l.owner_id from files f left join messages m on m.id=f.message_id left join leads l on l.id=m.lead_id where f.id=$1', [req.params.id]), u = req.user;
-  const ok = f && (u.role === 'founder' || f.user_id === u.id || (f.message_id && u.role === 'seller' && f.owner_id === u.id) || ((f.submission_id || f.lesson_id) && u.role === 'curator') || (f.lesson_id && u.role === 'student' && await (await import('./learn.js')).lessonFor(u, f.lesson_id)));
+  const ok = f && (u.role === 'founder' || f.user_id === u.id || (f.message_id && (u.role === 'rop' || u.role === 'seller' && f.owner_id === u.id)) || ((f.submission_id || f.lesson_id) && u.role === 'curator') || (f.lesson_id && u.role === 'student' && await (await import('./learn.js')).lessonFor(u, f.lesson_id)));
   if (!ok) throw new Err('Fayl topilmadi', 404);
   send(res, f);
 }

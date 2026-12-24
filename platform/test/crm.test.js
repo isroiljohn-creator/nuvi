@@ -72,3 +72,11 @@ test('birinchi kirish: bot va SMS yoʻq boʻlsa, asoschi kodi faqat jurnalda', a
   delete process.env.DEV_LOGIN; console.log = x => out.push(x);
   try { assert.deepEqual(await startLogin('900000001'), { sent: 'log' }); const [w] = await t.q(`select phone from users where role='seller' and active limit 1`); await assert.rejects(startLogin(w.phone), /ulanmagan/); assert.equal(out.length, 1); assert.ok((await verifyLogin('900000001', out[0].match(/\d{6}/)[0])).token); } finally { process.env.DEV_LOGIN = was; console.log = log; }
 });
+test('katta voronka: har ustundan qismi keladi, soni toʻliq, eksport kesilmaydi', async () => {
+  await t.q(`insert into leads(name,source,stage_id) select 'Koʻp '||i,'manual',case when i<=1200 then $1::int else $2::int end from generate_series(1,1250) i`, [S('open'), S('lost')]);
+  const many = p => f.get('/api/leads?q=' + encodeURIComponent('Koʻp') + p).then(r => r.d), a = await many('&per=100'), at = (l, k) => l.filter(x => x.stage_id === S(k));
+  assert.equal(at(a, 'open').length, 100); assert.equal(at(a, 'open')[0].total, 1200); assert.equal(at(a, 'lost').length, 50); assert.equal(at(a, 'lost')[0].total, 50);
+  assert.equal(at(await many('&per=1300'), 'open').length, 1200); const own = await s2.get('/api/leads?per=100'); assert.equal(own.s, 200); assert.equal(own.d.filter(x => x.name.startsWith('Koʻp')).length, 0);
+  assert.equal((await f.get('/api/export/lidlar')).d.split('Koʻp ').length - 1, 1250);
+  await t.q(`delete from leads where name like 'Koʻp %'`);
+});

@@ -146,6 +146,14 @@ create table views(id serial primary key, user_id int not null references users 
 create table broadcasts(id serial primary key, body text not null, user_id int references users on delete set null, created_at timestamptz not null default now());
 create table broadcast_items(broadcast_id int not null references broadcasts on delete cascade, lead_id int not null references leads on delete cascade, status text not null default 'wait' check(status in ('wait','ok','error')), error text, primary key(broadcast_id,lead_id));
 create index broadcast_wait on broadcast_items(broadcast_id,lead_id) where status='wait';
+`, `
+alter table users drop constraint users_role_check, add constraint users_role_check check(role in ('founder','rop','seller','curator','student'));
+alter table calls add transcript text, add checks jsonb, add score int;
+alter table leads add nudge smallint not null default 0, add nudge_for timestamptz, add nudge_at timestamptz, add owner_at timestamptz not null default now();
+update leads set owner_at=created_at;
+create function lead_owner_at() returns trigger language plpgsql as $f$ begin new.owner_at=now(); return new; end $f$;
+create trigger lead_owner_at before update of owner_id on leads for each row when (old.owner_id is distinct from new.owner_id) execute function lead_owner_at();
+create table coach(user_id int not null references users on delete cascade, week date not null, data jsonb, tries int not null default 0, at timestamptz not null default now(), primary key(user_id,week));
 `];
 
 export async function migrate() {

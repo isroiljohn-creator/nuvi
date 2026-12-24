@@ -10,6 +10,7 @@ import { mcpRouter } from './mcp.js';
 import { role } from './auth.js';
 import { stream, certificateView } from './learn.js';
 import { tick, deliver, summarize } from './events.js';
+import { coach } from './rop.js';
 import { publicView, sweep } from './files.js';
 import { daily } from './backup.js';
 import { productOf, title } from './products.js';
@@ -64,7 +65,7 @@ if (process.argv[1] === import.meta.filename) {
   const app = await boot(), port = Number(process.env.PORT) || 3000;
   const srv = app.listen(port, () => console.log('nuvi: http://localhost:' + port));
   const loop = (fn, ms) => { let on = false; const t = setInterval(async () => { if (on) return; on = true; await fn().catch(e => console.error(fn.name, e.message)); on = false; }, ms); t.unref(); };
-  loop(tick, 15000); loop(pollMail, 60000); loop(deliver, 3000); loop(summarize, 20000); loop(daily, 6e5);
+  loop(tick, 15000); loop(pollMail, 60000); loop(deliver, 3000); loop(summarize, 20000); loop(coach, 6e4); loop(daily, 6e5);
   loop(async function clean() { await q('delete from sessions where expires_at<now()'); await q('delete from oauth_grants where expires_at<now()'); await q(`delete from notifications where created_at<now()-interval '90 days'`); await sweep(); }, 36e5);
   process.on('SIGTERM', () => { srv.close(() => process.exit(0)); setTimeout(() => srv.closeAllConnections(), 5000).unref(); });
 }

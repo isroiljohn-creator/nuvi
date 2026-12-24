@@ -2,7 +2,7 @@
 --bg:light-dark(#fff,#0E0E10);--pan:light-dark(#F3F3F1,#161618);--pan2:light-dark(#fff,#2B2B2F);--ink:light-dark(#1B1B1B,#F2F2F0);--dim:light-dark(#5E5E5E,#A6A6A6);--line:light-dark(#E2E2E0,#2B2B2F);--ctl:light-dark(#8E8E8B,#6E6E73);
 --btn:light-dark(#0057B8,#2EA8FF);--btnh:light-dark(#004A9C,#55B9FF);--onbtn:light-dark(#fff,#121212);--acc:light-dark(#0057B8,#7CC4FF);--fill:light-dark(#0057B8,#2EA8FF);--sel:light-dark(#E6F4FF,#0F2638);
 --ok:light-dark(#1A7F45,#4ADE80);--bad:light-dark(#C62828,#F87171);
---out:cubic-bezier(.16,1,.3,1);--in:cubic-bezier(.7,0,.84,0);--io:cubic-bezier(.65,0,.35,1);--h:'Inter Tight',Inter,system-ui,sans-serif}
+--out:cubic-bezier(.16,1,.3,1);--in:cubic-bezier(.7,0,.84,0);--io:cubic-bezier(.65,0,.35,1);--h:'Inter Tight',Inter,system-ui,sans-serif;--hh:48px}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -46,10 +46,10 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 #nav{display:flex;flex-direction:column;gap:4px}
 #nav a{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 12px;border-radius:12px;color:var(--dim);text-decoration:none;font-weight:500}
 #nav a:hover{color:var(--ink)}#nav a[aria-current]{background:var(--pan2);color:var(--ink)}
-#nav i{margin-left:auto;font:500 12px Inter;min-width:24px;height:24px;padding:0 4px;border-radius:12px;background:#2EA8FF;color:#121212;display:grid;place-items:center}
+#nav i{margin-left:auto;font:500 12px Inter,system-ui,sans-serif;min-width:24px;height:24px;padding:0 4px;border-radius:12px;background:#2EA8FF;color:#121212;display:grid;place-items:center}
 .prof{margin-top:auto;display:flex;align-items:center;gap:12px;border:0;background:none;text-align:left;padding:8px 8px;border-radius:12px;min-height:56px}.prof:hover{background:var(--line)}
 .prof small{display:block;line-height:1.3}
-.av{width:40px;height:40px;border-radius:50%;background:var(--pan);display:grid;place-items:center;font:500 14px Inter;flex:none}
+.av{width:40px;height:40px;border-radius:50%;background:var(--pan);display:grid;place-items:center;font:500 14px Inter,system-ui,sans-serif;flex:none}
 .prof .av,.av.d{background:var(--ink);color:var(--bg)}
 main{padding:32px clamp(16px,3vw,48px) 48px}
 .page,.page.wide{max-width:1200px;margin:0 auto}.page.slim{max-width:640px}
@@ -79,10 +79,13 @@ button.ln:hover,a.ln:hover{background:var(--pan)}
 .tools{display:flex;gap:12px;margin-bottom:24px}.tools .sel{flex:0 0 210px}
 .kan{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(176px,1fr);gap:16px;overflow-x:auto;padding-bottom:12px}
 .col{border-radius:16px;min-height:420px;padding:4px}.col.over{background:var(--sel)}
-.col h2{font:500 16px Inter;letter-spacing:0;display:flex;justify-content:space-between;padding:0 8px 12px;border-bottom:2px solid var(--ink);margin-bottom:12px}
+.col h2{font:500 16px Inter,system-ui,sans-serif;letter-spacing:0;display:flex;justify-content:space-between;padding:0 8px 12px;border-bottom:2px solid var(--ink);margin-bottom:12px}
 .card{display:block;width:100%;text-align:left;border:0;background:var(--pan);border-radius:12px;padding:16px;margin-bottom:8px;cursor:grab}.card:hover{background:var(--line)}
 .card b{display:block;margin-bottom:4px}.card small.bad{color:var(--bad)}
 .stg{display:none}
+/* Sahifa joyida turadi, har ustun oʻzi ichida aylanadi. Telefonda bitta ustun koʻrinadi, sahifa aylanadi. */
+@media(min-width:761px){.page:has(.kan){height:calc(100dvh - 80px);display:flex;flex-direction:column}#board{flex:1;min-height:360px}.kan{height:100%;grid-template-rows:minmax(0,1fr)}.col{min-height:0;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:thin}.col h2{position:sticky;top:-4px;z-index:1;background:var(--bg);padding-top:4px}.page:has(.pickbar) .col{padding-bottom:80px}}
+@media(min-width:761px) and (max-width:900px){.page:has(.kan){height:calc(100dvh - 184px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}}
 
 dialog{border:0;padding:0;color:var(--ink);background:var(--bg)}dialog::backdrop{background:rgb(0 0 0/.45)}
 #drawer{margin:0 0 0 auto;height:100%;max-height:none;width:min(520px,100%);max-width:none}
@@ -253,7 +256,7 @@ dialog::backdrop,.pop::backdrop{opacity:0;transition:opacity 200ms var(--in),ove
 .rows.rank>li>.ln{margin:0;width:100%;padding-inline:12px}
 /* --- xabarlar, qidiruv, tanlash --- */
 .util{display:flex;flex-direction:column;gap:4px;margin-top:auto}.util+.prof{margin-top:0}#side{gap:16px}
-.util button{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border:0;border-radius:12px;background:none;color:var(--dim);font-weight:500;position:relative}.util button:hover{color:var(--ink);background:var(--line)}.util i{margin-left:auto;font:500 12px Inter;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:#2EA8FF;color:#121212;display:grid;place-items:center}
+.util button{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border:0;border-radius:12px;background:none;color:var(--dim);font-weight:500;position:relative}.util button:hover{color:var(--ink);background:var(--line)}.util i{margin-left:auto;font:500 12px Inter,system-ui,sans-serif;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:#2EA8FF;color:#121212;display:grid;place-items:center}
 kbd{font:500 12px/16px Inter;margin-left:auto;border:1px solid var(--line);border-radius:6px;padding:2px 8px;color:var(--dim)}
 .msgs.note{padding:8px 24px}.note .end i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--fill);margin-left:8px}.note .end{align-self:start}
 .pal .rows{max-height:50vh;overflow-y:auto;padding-inline:8px;margin-inline:-8px}.pal .ln{min-height:52px}.keys li{min-height:44px}
@@ -281,3 +284,54 @@ kbd{font:500 12px/16px Inter;margin-left:auto;border:1px solid var(--line);borde
 .tools{flex-wrap:wrap}.tools>input:not([data-date]){flex:1 1 240px;width:auto}
 .mk{display:flex;margin-top:8px}.mk button{flex:1}
 @media(max-width:560px){.tools>input:not([data-date]){flex-basis:100%}.tools .sel{flex:1 1 calc(50% - 6px);min-width:0}.many b{display:none}#nav a{min-width:0}}
+
+/* ===== Jamoa koʻrinishi (.pro): zich ish ekrani. Oʻquvchi ekrani oʻzgarmaydi =====
+   Brendbuk: oq va mist 60%, ink 30%, sky 10%. Rang yaxlit: yangi rang, gradient, shaffoflik, soya yoʻq.
+   Matn 26 20 16 14 12, qalinlik 700 500 400. Oraliq 4 8 12 16 24. Burchak 12, yorliqlar toʻliq yumaloq.
+   Doskada sky faqat bitta narsani bildiradi: javobi kechikkan lid. */
+.pro:not(.in){--bg:light-dark(#F3F3F1,#0E0E10);--sf:light-dark(#fff,#161618);--pan:light-dark(#F3F3F1,#2B2B2F)}
+.pro .av:not(.d){background:var(--pan);color:var(--ink)}
+.pro input,.pro select,.pro textarea,.pro .sel>button{background:var(--sf)}.pro input.sw{background:var(--ctl)}.pro input.sw:checked{background:#0057B8}
+.pro dialog{background:var(--sf)}.pro .btn:not(.p,.t,.red){background:var(--sf);box-shadow:inset 0 0 0 1px var(--line)}.pro .btn:not(.p,.t,.red):hover{background:var(--pan)}
+.pro #call .btn:not(.red),.pro .pickbar .btn{background:#2B2B2F;box-shadow:none}.pro .fin .btn{background:#2EA8FF;box-shadow:none}
+.pro :is(.box,.now,.figs>div,.tb,.ph,.split>section:has(>.hb,>.vb)){background:var(--sf);border:1px solid var(--line);border-radius:12px}
+.pro main .page>.rows,.pro main section:not(.box,.col)>.rows{background:var(--sf);border:1px solid var(--line);border-radius:12px;padding:4px 16px}
+.pro .split>section:has(>.hb,>.vb){padding:16px}.pro .tb{padding:4px 16px}.pro .th{border-color:var(--line);font-weight:500}.pro .now .btn:not(.p,.t){background:var(--sf)}
+.pro .figs{align-items:stretch}.pro .figs>div,.pro .figs>div:first-child,.pro .figs>div:nth-child(3){padding:16px;border:1px solid var(--line)}
+.pro .seg{background:var(--sf);border:1px solid var(--line)}.pro .seg button[aria-pressed=true]{background:var(--btn);color:var(--onbtn);box-shadow:none}
+.pro .note small{white-space:pre-line}
+.sc{display:inline-grid;place-items:center;min-width:32px;padding:0 8px;border-radius:999px;font-weight:500;font-variant-numeric:tabular-nums;background:var(--pan);color:var(--ink)}.sc.bad{color:var(--bad)}.num .sc{font:inherit;padding:0;background:none}
+.chk{display:grid;gap:8px}.chk li{display:flex;gap:8px;align-items:flex-start}.chk svg.i{width:18px;height:20px}.chk b{color:var(--ink)}.chk small{display:block}.q{color:var(--dim)}
+.tipline{display:flex;gap:8px;align-items:center;margin-bottom:16px;font-weight:500}.tipline svg.i{color:var(--acc)}.tipline+section,.tipline+.split{margin-top:24px}
+.ph+.ph{margin-top:8px}.miss{display:grid;gap:4px;padding-top:8px;border-top:1px solid var(--line)}.coach .tipline{margin:0}
+/* doska: sarlavha oddiy matn, kartalar mist ustida oq */
+.pro .col{border-radius:12px;padding:0 4px 8px}.pro .col.over{background:var(--sf);outline:2px solid var(--btn);outline-offset:-2px}
+.pro .col h2{border:0;margin:0;padding:8px;font-weight:500;background:var(--bg);align-items:center;gap:8px}.pro .col.over h2{background:var(--sf)}.pro .col h2 span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pro .col h2 .dim{font-variant-numeric:tabular-nums}
+.pro .card{background:var(--sf);border:1px solid var(--line);border-radius:12px;padding:12px}.pro .card:hover{background:var(--sf);border-color:var(--ctl)}.pro .card.picked{background:var(--sel);border-color:var(--btn)}
+.pro .card b{align-items:flex-start;font-weight:500}.pro .card b>span{overflow-wrap:anywhere}.src{flex:none;color:var(--dim);font-style:normal}
+.pro .card .why{display:block;width:fit-content;max-width:100%}.pro .why.bad,.pro .why.wait{padding:0 8px;border-radius:999px;font-weight:500}.pro .why.bad{background:#2EA8FF;color:#121212}.pro .why.wait{background:var(--pan);color:var(--ink)}.pro .why.next{color:var(--ink)}
+.pro .tags span{background:var(--pan);color:var(--dim);border-radius:999px}
+.pro .tags,.own{display:inline-flex;vertical-align:middle;margin:8px 8px 0 0}.pro .tags span{line-height:20px;padding-block:0}
+.own{align-items:center;gap:4px;font-size:12px;line-height:16px;color:var(--dim)}.pro .own .av{width:20px;height:20px;font-size:9px}
+@media(min-width:901px){
+.pro:not(.in){--hh:36px;font-size:14px;line-height:21px}.pro h1{font-size:26px;line-height:32px}.pro h2{font-size:16px;line-height:24px;font-weight:500}
+.pro :is(small,label.f,.ln small,.ln .end,.who .end,.inbox .ln .end,.ev,.th,.vl small){font-size:12px;line-height:16px}.pro label.f{gap:4px}.pro label.f>*{font-size:14px}.pro label.f>.err{font-size:12px}
+.pro svg.i{width:18px;height:18px}
+.pro .btn,.pro input:not([type=radio],[type=range],[type=checkbox]),.pro .sel>button{min-height:var(--hh);font-size:14px;border-radius:12px;padding-inline:12px}.pro textarea{padding:8px 12px;font-size:14px;border-radius:12px}.pro .btn.ic{width:var(--hh);padding:0}.pro .btn.t{padding-inline:8px}
+.pro .row{gap:8px}.pro .stack{gap:12px}.pro .seg{border-radius:12px;padding:3px}.pro .seg button{min-height:28px;padding:0 12px;border-radius:8px}
+.pro .pop{border-radius:12px}.pro .pop>*{min-height:36px;font-size:14px;border-radius:8px}.pro .pop.cal>*{min-height:0}
+.pro #shell{grid-template-columns:208px minmax(0,1fr)}.pro main{padding:24px}.pro .page.wide{max-width:none}.pro .head{margin-bottom:16px}.pro .back{min-height:32px;margin:-8px 0 8px -4px}
+/* yon panel ink: ekranning 30% qismi */
+.pro #side{background:#121212;color:#fff;padding:16px 8px;gap:16px;--line:#2B2B2F;--dim:#A6A6A6;--ink:#fff;--pan:#2B2B2F}.pro .brand{min-height:32px}.pro .brand>svg{height:20px}.pro .brand button{min-height:32px;color:#fff}.pro .brand .pop{background:#1B1B1B;border-color:#2B2B2F}.pro .brand .pop>a:hover{background:#2B2B2F}
+.pro #nav a,.pro .util button{min-height:36px;border-radius:12px;gap:12px;padding:0 12px}.pro #nav a:hover,.pro .util button:hover{background:#1B1B1B;color:#fff}.pro #nav a[aria-current]{background:#fff;color:#121212}.pro #nav i,.pro .util i{min-width:20px;height:20px;background:#2EA8FF;color:#121212}
+.pro .prof{min-height:44px;border-radius:12px}.pro .prof .av{background:#2B2B2F;color:#fff}.pro .av{width:32px;height:32px;font-size:12px}
+.pro .ln,.pro .tr{min-height:44px;padding-block:4px;gap:12px}.pro .still .tr{min-height:40px}.pro .file{min-height:44px}.pro .opt{min-height:44px}.pro .sw{width:40px;height:24px;min-height:24px;border-radius:12px;padding:0}.pro .sw::after{width:16px;height:16px}.pro .sw:checked::after{left:20px}
+.pro .num{font-size:26px;line-height:32px}.pro .figs{gap:12px;margin-bottom:16px}.pro .split{gap:16px}.pro .box{padding:16px}.pro .gap{margin-top:24px}.pro section>h2{margin-bottom:8px}.pro .split .gap{margin-top:0}
+.pro .now{padding:24px}.pro .now.one{padding:16px;gap:12px}.pro .now.one .av{width:40px;height:40px;font-size:14px}.pro .who.big b{font-size:16px;line-height:24px}.pro .say{padding:12px;border-radius:12px}
+.pro .tools{gap:8px;margin-bottom:16px}.pro .tools .sel{flex:0 0 168px}.pro .vb{height:220px}.pro .hb{gap:12px 16px}.pro .hb i{height:16px}
+.pro .page:has(.kan){height:calc(100dvh - 48px)}.pro .kan{grid-auto-columns:minmax(216px,1fr);gap:8px;padding-bottom:4px}.pro .col h2{font-size:14px;line-height:20px;top:0}.pro .card b svg.i{width:16px;height:16px}
+.pro .m{padding:8px 12px;border-radius:12px}.pro .msgs{padding:16px;gap:8px}.pro .ph summary{min-height:44px;padding:0 12px;gap:8px}.pro .ph>div{padding:0 12px 12px;gap:8px}.pro .comp{padding:12px 16px}
+.pro #drawer{width:min(480px,100%)}.pro .dh{padding:16px;gap:12px}.pro #modal>:not(#toast,.mx,.fin){padding:24px}.pro #modal>:not(#toast,.mx){gap:12px}.pro #modal h1,.pro #modal h2:first-child{font-size:20px;line-height:26px}.pro .mx{width:36px;height:36px;top:16px;right:16px}.pro .more summary{min-height:32px}
+.pro .inbox{margin:-24px;grid-template-columns:300px minmax(0,1fr);background:var(--sf)}.pro .inbox>div:first-child{padding:16px 8px}.pro .inbox h1{padding:0 8px 8px}.pro .thr>header{padding:12px 16px}.pro .quote{padding:12px 16px}}
+@media(max-width:900px){.pro #side{background:var(--sf);border-bottom:1px solid var(--line)}.pro #nav{background:var(--sf);overflow-x:auto;scrollbar-width:none}.pro #nav a{flex:1 0 60px}.pro .stg button{background:var(--sf);min-height:44px}.pro .stg button[aria-pressed=true]{background:var(--btn);color:var(--onbtn)}}
+@media(max-width:760px){.pro .col{padding:0}.pro .ln{min-height:56px}}

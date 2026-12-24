@@ -12,6 +12,7 @@ import * as learn from './learn.js';
 import * as cohort from './cohort.js';
 import * as exam from './exam.js';
 import * as work from './work.js';
+import * as rop from './rop.js';
 import * as ev from './events.js';
 import * as mcp from './mcp.js';
 import { list, connectService, disconnectService, pbxCall, base } from './integrations.js';
@@ -62,7 +63,7 @@ api.post('/logout', h(async (req, res) => { if (req.cookies[COOKIE]) await q('de
 api.get('/me', h(async req => {
   const at = { product: productOf(req), urls: urls() }, u = await sessionUser(req); if (!u) return { user: null, ...at };
   const c = { ...at };
-  if (['seller', 'founder'].includes(u.role)) { c.bugun = (await core.today(u)).length; c.schema = await core.schema(); c.ishlar = await work.dueCount(u); c.views = await work.views(u); c.companies = (await one('select count(*)::int n from companies')).n; c.ai = await ai.aiOn(); }
+  if (['seller', 'rop', 'founder'].includes(u.role)) { c.bugun = (await core.today(u)).length; c.schema = await core.schema(); if (u.role !== 'founder') for (const s of c.schema.sellers) delete s.plan; c.ishlar = await work.dueCount(u); c.views = await work.views(u); c.companies = (await one('select count(*)::int n from companies')).n; c.ai = await ai.aiOn(); }
   if (['curator', 'founder'].includes(u.role)) { c.tekshiruv = (await learn.reviews()).length; c.savollar = (await learn.questions()).length; }
   if (u.role === 'student') c.vazifalar = (await learn.homework(u)).filter(x => !x.status || x.status === 'fix').length;
   c.unread = (await one('select count(*)::int n from notifications where user_id=$1 and read_at is null', [u.id])).n;
@@ -87,9 +88,9 @@ api.get('/telegram-link', any, h(async () => { const c = (await list()).find(s =
 api.get('/search', any, h(req => core.searchAll(req.user, str(req.query.q, 100))));
 
 /* ---------- CRM ---------- */
-const crm = role('seller', 'founder'), boss = role('founder'), cur = role('curator', 'founder'), stu = role('student');
+const crm = role('seller', 'rop', 'founder'), lead = role('rop', 'founder'), boss = role('founder'), cur = role('curator', 'founder'), stu = role('student');
 api.get('/today', crm, h(req => core.today(req.user)));
-api.get('/leads', crm, h(req => core.listLeads(req.user, { search: str(req.query.q, 100), owner: num(req.query.owner), pipeline_id: num(req.query.pipeline), tag: str(req.query.tag, 40) || null, company_id: num(req.query.company), source: str(req.query.source, 20) || null, state: str(req.query.state, 10) || null })));
+api.get('/leads', crm, h(req => core.listLeads(req.user, { search: str(req.query.q, 100), owner: num(req.query.owner), pipeline_id: num(req.query.pipeline), tag: str(req.query.tag, 40) || null, company_id: num(req.query.company), source: str(req.query.source, 20) || null, state: str(req.query.state, 10) || null, per: num(req.query.per) })));
 api.post('/leads', crm, h(req => core.createLead(req.user, { name: need(str(req.body.name), 'Ismni yozing'), phone: req.body.phone, course_id: req.body.course_id, pipeline_id: req.body.pipeline_id })));
 api.post('/leads/bulk', crm, h(req => core.bulk(req.user, req.body)));
 api.post('/leads/import', boss, h(req => core.importLeads(req.user, req.body)));
@@ -120,8 +121,8 @@ api.delete('/tasks/:id', crm, h(req => work.deleteTask(req.user, id(req))));
 api.post('/leads/:id/deal', crm, h(req => work.newDeal(req.user, id(req), num(req.body.course_id))));
 api.post('/views', crm, h(req => work.saveView(req.user, req.body)));
 api.delete('/views/:id', crm, h(req => work.deleteView(req.user, id(req)).then(() => null)));
-api.post('/templates', boss, h(req => work.saveTemplate(req.user, req.body)));
-api.delete('/templates/:id', boss, h(req => work.deleteTemplate(id(req)).then(() => null)));
+api.post('/templates', lead, h(req => work.saveTemplate(req.user, req.body)));
+api.delete('/templates/:id', lead, h(req => work.deleteTemplate(id(req)).then(() => null)));
 api.get('/broadcasts', boss, h(() => work.broadcasts()));
 api.post('/broadcasts', boss, h(req => work.broadcast(req.user, req.body)));
 api.post('/broadcasts/:id/stop', boss, h(req => work.stopBroadcast(req.user, id(req))));
@@ -135,7 +136,10 @@ api.get('/backups', boss, h(async () => ({ list: await backup.list(), s3: (await
 api.post('/backups', boss, h(async req => { const name = await backup.run(); await core.audit(req.user, 'zaxira', name); return { name }; }));
 api.get('/backups/:name', boss, async (req, res) => { const f = backup.filePath(req.params.name); await core.audit(req.user, 'zaxira_olish', req.params.name); res.download(f); });
 api.get('/audit', boss, h(() => q('select a.id,a.via,a.action,a.detail,a.created_at,u.name from audit a left join users u on u.id=a.user_id order by a.id desc limit 200')));
-api.get('/report', boss, h(req => core.report({ from: str(req.query.from, 10), to: str(req.query.to, 10), pipeline_id: num(req.query.pipeline) })));
+api.get('/report', lead, h(async req => { const r = await core.report({ from: str(req.query.from, 10), to: str(req.query.to, 10), pipeline_id: num(req.query.pipeline) }); return req.user.role === 'founder' ? r : rop.noMoney(r); }));
+api.get('/rop', lead, h(req => rop.overview(req.user)));
+api.get('/rop/:id', crm, h(req => rop.seller(req.user, id(req))));
+api.get('/calls/:id/text', crm, h(req => rop.transcript(req.user, id(req))));
 
 /* ---------- Oʻquvchi ---------- */
 api.get('/learn', stu, h(async req => { const d = await learn.home(req.user, num(req.query.e)); return { ...d, ...await cohort.forStudent(req.user, d.course_id), ...await exam.forStudent(req.user, d.course_id, d.id) }; }));
@@ -206,7 +210,7 @@ api.get('/overview', boss, h(async () => ({ ...await core.overview(), setup: awa
 api.post('/approvals/:id', boss, h(async req => ({ message: await mcp.decide(req.user, id(req), req.body.ok === true) })));
 api.get('/team', boss, h(() => learn.team()));
 api.post('/team', boss, h(req => learn.saveMember(req.user, req.body)));
-api.get('/settings', boss, h(async () => Object.fromEntries(await Promise.all(['rules', 'plan', 'protect', 'tutor', 'tools'].map(async k => [k, await core.setting(k)])))));
+api.get('/settings', boss, h(async () => Object.fromEntries(await Promise.all(['rules', 'plan', 'protect', 'tutor', 'tools', 'rop'].map(async k => [k, await core.setting(k)])))));
 api.patch('/settings/:key', boss, h(req => core.saveSetting(req.params.key, req.body, req.user)));
 api.get('/sites', boss, h(() => sites.listSites()));
 api.get('/sites/:site/:page', boss, h(req => sites.sitePage(req.params.site, req.params.page)));
