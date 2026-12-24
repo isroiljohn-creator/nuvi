@@ -4,7 +4,7 @@ import { Err, need, seal, open, token, str } from './util.js';
 
 const F = (key, label, secret = true) => ({ key, label, secret });
 export const SERVICES = {
-  tg: { name: 'Telegram bot', fields: [F('token', 'BotFather bergan token')] },
+  tg: { name: 'Telegram bot', fields: [F('token', 'BotFather bergan token. Bot boshqa dasturda ishlamasin')] },
   ig: { name: 'Instagram', fields: [F('token', 'Instagram access token'), F('app_secret', 'Ilova maxfiy kaliti (App secret)')], hook: '/hooks/instagram', verify: true },
   meta: { name: 'Meta reklama formasi', fields: [F('token', 'Sahifa access token'), F('app_secret', 'Ilova maxfiy kaliti (App secret)')], hook: '/hooks/meta', verify: true },
   web: { name: 'Sayt', fields: [], auto: true },
@@ -60,6 +60,9 @@ export async function connectService(key, input) {
   if (key === 'ig' || key === 'meta') c.verify = token(12);
   if (key === 'tg') {
     let me; try { me = await telegram(c.token, 'getMe', {}); } catch { throw new Err('Telegram bu tokenni qabul qilmadi'); }
+    // Boshqa dasturda ishlayotgan botni tortib olmaymiz: u yerda xabarlar toʻxtab qoladi
+    const at = (await telegram(c.token, 'getWebhookInfo', {}).catch(() => null))?.result?.url;
+    if (at && new URL(at).pathname !== '/hooks/telegram') throw new Err(`Bu bot boshqa dasturga ulangan: ${new URL(at).host}`);
     c.username = me.result.username; c.hook = token(24);
     if (base().startsWith('https')) await telegram(c.token, 'setWebhook', { url: base() + '/hooks/telegram', secret_token: c.hook, allowed_updates: ['message'] });
   }

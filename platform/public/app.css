@@ -232,7 +232,7 @@ dialog::backdrop,.pop::backdrop{opacity:0;transition:opacity 200ms var(--in),ove
 @starting-style{#modal[open]{opacity:0;transform:translateY(24px)}#drawer[open]{transform:translateX(100%)}.pop:popover-open{opacity:0;transform:translateY(8px)}dialog[open]::backdrop,.pop:popover-open::backdrop{opacity:0}}
 @keyframes rise{from{opacity:0;transform:translateY(16px)}}@keyframes leave{to{opacity:0;transform:translateY(16px)}}@keyframes grow-x{from{transform:scaleX(0)}}@keyframes grow-y{from{transform:translateY(100%)}}
 @keyframes letter{from{transform:translateY(660px)}}@keyframes spark{from{transform:scale(0) rotate(-90deg)}}@keyframes tick{60%,to{transform:rotate(90deg)}}@keyframes draw{from{stroke-dashoffset:30}}@keyframes pop{from{opacity:0;transform:scale(.6)}}@keyframes shake{14%,84%{transform:translateX(-6px)}28%,70%{transform:translateX(6px)}42%{transform:translateX(-4px)}56%{transform:translateX(4px)}}@keyframes col{from{transform:translateY(110%)}}
-.enter .page,.enter .inbox{animation:rise 350ms var(--out) backwards}
+.enter .page,.enter .inbox{animation:fade 200ms ease-out backwards}
 .enter .bar i,.enter .hb i{animation:grow-x 600ms var(--out) backwards;transform-origin:left}
 .vb div{overflow:hidden}.enter .vb i{animation:grow-y 600ms var(--out) calc(var(--d,0)*80ms) backwards}.enter .vb b{animation:rise 350ms var(--out) calc(var(--d,0)*80ms + 200ms) backwards}
 .enter .week .pk{animation:col 600ms var(--out) calc(var(--d,0)*80ms) backwards}
@@ -240,7 +240,7 @@ dialog::backdrop,.pop::backdrop{opacity:0;transition:opacity 200ms var(--in),ove
 /* logotip: harflar chiziqdan koʻtariladi, spark oxirida */
 .intro .lt{animation:letter 900ms var(--out) calc(var(--d)*90ms) backwards}.intro .spk{animation:spark 600ms var(--out) 780ms backwards}
 .tick{display:inline-grid;justify-items:center;gap:12px;color:var(--dim)}.tick svg{height:48px;width:auto;display:block;overflow:visible}.tick .spk{animation:tick 1s var(--io) infinite}.m .tick{grid-auto-flow:column;align-items:center}.m .tick svg{height:20px}
-.load{animation:rise 350ms var(--out)}
+.load{animation:fade 200ms ease-out}
 /* xabar */
 #toast div{animation:rise 350ms var(--out)}#toast div.go{animation:leave 200ms var(--in) forwards}
 .done{width:32px;height:32px;flex:none;animation:pop 350ms var(--out) backwards}.done path{stroke-dasharray:30;animation:draw 400ms var(--io) 220ms backwards}.done.xl{width:72px;height:72px;margin:0 auto}
@@ -281,3 +281,5 @@ kbd{font:500 12px/16px Inter;margin-left:auto;border:1px solid var(--line);borde
 .tools{flex-wrap:wrap}.tools>input:not([data-date]){flex:1 1 240px;width:auto}
 .mk{display:flex;margin-top:8px}.mk button{flex:1}
 @media(max-width:560px){.tools>input:not([data-date]){flex-basis:100%}.tools .sel{flex:1 1 calc(50% - 6px);min-width:0}.many b{display:none}#nav a{min-width:0}}
+
+.gate:has(.own)>div>h1+p{min-height:50px}

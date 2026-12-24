@@ -40,6 +40,16 @@ test('xato chiqqanda oyna qimirlamaydi', { skip }, async () => {
     await p.context().close();
   }
 });
+test('kod kiritilganda sakrash yoʻq', { skip }, async () => {
+  Object.assign(process.env, { ADMIN_URL: t.base }); // mahsulotli kirish sahifasi
+  try { for (const viewport of [{ width: 1440, height: 810 }, { width: 390, height: 844 }]) {
+    const p = await (await b.newContext({ viewport })).newPage(); p.setDefaultTimeout(6000); await p.route(/fonts\.g/, r => r.abort()); await p.route('**/api/overview', async r => { await new Promise(k => setTimeout(k, 500)); await r.continue(); });
+    await p.goto(t.base); await p.fill('#lg-phone', '900000001'); const y = async id => (await p.locator(id).boundingBox()).y, was = [await y('.gate h1'), await y('#lg-phone')]; await p.click('form .btn.p'); await p.waitForSelector('#lg-code'); assert.deepEqual([await y('.gate h1'), await y('#lg-code')], was, 'ikki bosqich bir joyda');
+    await p.evaluate(() => { window.LOG = []; const f = () => { const b = s => { const e = document.querySelector(s); if (!e || !e.offsetParent && getComputedStyle(e).position !== 'fixed') return null; const r = e.getBoundingClientRect(); return [r.x, r.y, r.width].map(Math.round).join(); }; LOG.push({ gate: b('.gate h1'), side: b('#side'), page: b('#main .page h1') }); requestAnimationFrame(f); }; f(); });
+    await p.fill('#lg-code', (await p.locator('main p').first().textContent()).match(/\d{6}/)[0]); await p.locator('main h1', { hasText: 'Umumiy' }).waitFor(); await p.waitForTimeout(700); const L = await p.evaluate(() => LOG), uniq = k => [...new Set(L.map(x => x[k]).filter(Boolean))];
+    assert.equal(uniq('gate').length, 1, 'kirish oynasi qimirlamaydi: ' + uniq('gate').join(' | ')); assert.equal(uniq('page').length, 1, 'sahifa bir joyda chiqadi: ' + uniq('page').join(' | ')); assert.equal(uniq('side').length, 1); assert.ok(L.findIndex(x => x.side) >= L.findIndex(x => x.page), 'menyu sahifa bilan birga chiqadi'); assert.equal(await p.locator('.gate').count(), 0); await p.context().close();
+  } } finally { delete process.env.ADMIN_URL; }
+});
 test('harakat: kamaytirish yoqilsa hech narsa qimirlamaydi, oyna baribir ochilib-yopiladi', { skip }, async () => {
   const x = await b.newContext({ reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } }), p = await x.newPage(); p.setDefaultTimeout(5000); await p.route(/fonts\.g/, r => r.abort());
   await p.goto(t.base); await p.waitForSelector('#lg-phone'); assert.equal(await p.evaluate(() => document.getAnimations().length), 0);

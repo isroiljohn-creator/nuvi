@@ -80,3 +80,5 @@ test('Avtomatik xabarlar: ketma-ketlik, javobda toʻxtash, tungi vaqt', async ()
   await tg({ id: 90, message_id: 1, text: 'Salom' }); await ev.tick(at(23)); assert.equal((await f.get('/api/leads?tag=yangi')).d.length, 2); await ev.tick(at(10, 1)); assert.equal((await f.get('/api/leads?tag=yangi')).d.length, 3);
 });
 test('webhook ichki manzilga yuborilmaydi', async () => { for (const url of ['http://example.com', 'https://localhost/x', 'https://127.0.0.1/', 'https://10.0.0.1/']) assert.equal((await f.post('/api/webhooks', { url })).s, 400, url); });
+
+test('boshqa dasturdagi bot tortib olinmaydi', async () => { t.reply.getWebhookInfo = { ok: true, result: { url: 'https://boshqa.uz/webhook' } }; const n = t.sent.length, r = await f.put('/api/integrations/tg', { token: 'YANGI' }); delete t.reply.getWebhookInfo; assert.equal(r.s, 400); assert.match(r.d.error, /boshqa\.uz/); assert.ok(!t.sent.slice(n).some(x => /setWebhook/.test(x.url))); });

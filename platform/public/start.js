@@ -125,14 +125,14 @@ document.addEventListener('drop',e=>{const c=e.target.closest?.('.col');if(c&&dg
 document.addEventListener('dragend',()=>{dg=0;document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'))});
 $('#drawer').addEventListener('close',()=>{S.open=0;L=null});
 let cur='';
-window.route=()=>{if(!ME.user){es?.close();if($('#modal').open)shut();closeD();S.dirty=0;return gate()}document.body.classList.remove('in');const h=location.hash.slice(1),[v,...r]=h.split('/'),all=Object.values(apps()).flat();
+window.route=()=>{if(!ME.user){es?.close();if($('#modal').open)shut();closeD();S.dirty=0;return gate()}const h=location.hash.slice(1),[v,...r]=h.split('/'),all=Object.values(apps()).flat();
  if(!h)return history.replaceState(null,'','#'+all[0]),route();
  if(S.dirty&&h!==cur){history.replaceState(null,'','#'+cur);return modal(`<div><h1>Oʻzgarishlar saqlanmadi</h1><p class="dim">Chiqsangiz, yozganlaringiz oʻchadi.</p><button class="btn p w" data-a="stay">Qolish</button><button class="btn w" data-a="leave" data-v="${esc(h)}">Saqlamay chiqish</button></div>`)}
  cur=h;if($('#modal').open)shut();closeD();stopPlay();S.moved=!!S.view;S.sel=null;if(v!=='suhbatlar')S.chat=0;S.arg=r.join('/');S.view=v;
- if(!all.includes(v)){const o=Object.entries(allApps()).find(([,x])=>x.includes(v))?.[0];if(o&&S.urls?.[o])return location.replace(S.urls[o]+'/#'+h);seq++;side();const known=NAV[v];$('#main').innerHTML=page(`<div class="now"><h1>${known?'Bu sahifa sizga ochiq emas':'Sahifa topilmadi'}</h1><p class="dim">${known?'Kerak boʻlsa, asoschidan ruxsat soʻrang.':'Havola eskirgan yoki notoʻgʻri yozilgan.'}</p><div class="row"><a class="btn p" href="#${all[0]}">Bosh sahifaga</a></div></div>`);return}
- side();load()};
+ if(!all.includes(v)){const o=Object.entries(allApps()).find(([,x])=>x.includes(v))?.[0];if(o&&S.urls?.[o])return location.replace(S.urls[o]+'/#'+h);seq++;unveil();side();const known=NAV[v];$('#main').innerHTML=page(`<div class="now"><h1>${known?'Bu sahifa sizga ochiq emas':'Sahifa topilmadi'}</h1><p class="dim">${known?'Kerak boʻlsa, asoschidan ruxsat soʻrang.':'Havola eskirgan yoki notoʻgʻri yozilgan.'}</p><div class="row"><a class="btn p" href="#${all[0]}">Bosh sahifaga</a></div></div>`);return}
+ side();return load()};
 addEventListener('hashchange',()=>route());document.addEventListener('fresh',()=>{if(S.open&&L||S.view==='suhbatlar')poll();else if(['bugun','umumiy'].includes(S.view)&&!$('main #reply')?.value)load(1)});
-async function start(){try{ME=atHost(await get('/me'))}catch(e){$('#main').innerHTML=page(empty(esc(e.message),'<button class="btn" data-a="boot">Qayta urinish</button>'));return}const n=new URLSearchParams(location.search).get('next');if(ME.user&&n&&/^\/authorize\?/.test(n)){location.replace(n);return}route();if(ME.user){live();const o=+new URLSearchParams(location.search).get('order');if(o)orderBack(o)}}
+async function start(){try{ME=atHost(await get('/me'))}catch(e){$('#main').innerHTML=page(empty(esc(e.message),'<button class="btn" data-a="boot">Qayta urinish</button>'));return}const n=new URLSearchParams(location.search).get('next');if(ME.user&&n&&/^\/authorize\?/.test(n)){location.replace(n);return}await route();if(ME.user){live();const o=+new URLSearchParams(location.search).get('order');if(o)orderBack(o)}}
 A.boot=start;start();
 // Yangi xabarlar: yozilayotgan matnga tegmaydi
 const poll=async()=>{if(document.hidden||!ME?.user||!navigator.onLine)return;try{await refreshMe();if(!ME?.user)return;const typing=/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName),pop=document.querySelector('.pop:popover-open');if(pop||dg)return;
