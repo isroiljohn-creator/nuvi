@@ -9,17 +9,19 @@ const SRC={ig:['Instagram','ig'],tg:['Telegram','tg'],web:['Sayt','web'],tel:['T
 // Toshkent vaqti
 const TZ={timeZone:'Asia/Tashkent'},ymd=d=>new Date(+new Date(d)+18e6).toISOString().slice(0,10),hm=d=>new Date(d).toLocaleTimeString('ru-RU',{...TZ,hour:'2-digit',minute:'2-digit'});
 const when=d=>{if(!d)return'';const n=dayName(ymd(d));return n==='Bugun'?hm(d):`${n} ${hm(d)}`};
+const whenD=d=>dayName(ymd(d))==='Bugun'?'Bugun '+hm(d):when(d);
+const qs=o=>{const s=String(new URLSearchParams(o));return s?'?'+s:''};
 const day=d=>d?dayName(ymd(d)):'Hali kirmagan';
 const ago=d=>{const m=Math.floor((Date.now()-new Date(d))/6e4);return m<1?'hozir':m<60?m+' daq':m<1440?Math.floor(m/60)+' soat':Math.floor(m/1440)+' kun'};
 
 let ME=null,D=null,S={app:'',view:'',arg:'',open:0,chat:0,q:'',fm:'',pipe:0,tag:'',company:'',cur:0,callf:'all'};
-const NAV={bugun:['Bugun','day'],lidlar:['Lidlar','board'],suhbatlar:['Suhbatlar','chat'],qongiroqlar:['Qoʻngʻiroqlar','phone'],kompaniyalar:['Kompaniyalar','home'],tolovlar:['Toʻlovlar','pay'],hisobot:['Hisobot','chart'],darslar:['Darslar','play'],vazifalar:['Vazifalar','task'],reyting:['Reyting','cup'],tekshiruv:['Tekshiruv','task'],savollar:['Savollar','chat'],oquvchilar:['Oʻquvchilar','users'],kurslar:['Kurslar','book'],umumiy:['Umumiy','chart'],jamoa:['Jamoa','users'],saytlar:['Saytlar','web'],sozlama:['Sozlamalar','gear']};
+const NAV={bugun:['Bugun','day'],lidlar:['Lidlar','board'],ishlar:['Ishlar','task'],guruhlar:['Guruhlar','cal'],suhbatlar:['Suhbatlar','chat'],qongiroqlar:['Qoʻngʻiroq','phone'],kompaniyalar:['Kompaniyalar','home'],tolovlar:['Toʻlovlar','pay'],hisobot:['Hisobot','chart'],darslar:['Darslar','play'],vazifalar:['Vazifalar','task'],reyting:['Reyting','cup'],tekshiruv:['Tekshiruv','task'],savollar:['Savollar','chat'],oquvchilar:['Oʻquvchilar','users'],kurslar:['Kurslar','book'],umumiy:['Umumiy','chart'],jamoa:['Jamoa','users'],saytlar:['Saytlar','web'],sozlama:['Sozlamalar','gear']};
 const co=()=>ME?.companies?['kompaniyalar']:[];
 const ROLES={
- seller:['Sotuvchi',()=>({CRM:['bugun','lidlar','suhbatlar','qongiroqlar',...co()]})],
+ seller:['Sotuvchi',()=>({CRM:['bugun','lidlar','ishlar','suhbatlar','qongiroqlar',...co()]})],
  student:['Oʻquvchi',()=>({Academy:['darslar','vazifalar','reyting']})],
- curator:['Kurator',()=>({Academy:['tekshiruv','savollar','oquvchilar']})],
- founder:['Asoschi',()=>({Boshqaruv:['umumiy','jamoa','saytlar','sozlama'],CRM:['lidlar','suhbatlar','qongiroqlar','tolovlar','hisobot',...co()],Academy:['oquvchilar','kurslar','tekshiruv','savollar']})]};
+ curator:['Kurator',()=>({Academy:['tekshiruv','savollar','oquvchilar','guruhlar']})],
+ founder:['Asoschi',()=>({Boshqaruv:['umumiy','jamoa','saytlar','sozlama'],CRM:['lidlar','ishlar','suhbatlar','qongiroqlar','tolovlar','hisobot',...co()],Academy:['oquvchilar','guruhlar','kurslar','tekshiruv','savollar']})]};
 /** Alohida domenda faqat oʻsha mahsulot koʻrinadi. */
 const allApps=()=>ROLES[ME.user.role][1]();
 const apps=()=>{const a=allApps();return S.product&&a[S.product]?{[S.product]:a[S.product]}:a};
@@ -38,7 +40,7 @@ const att=(fs=[])=>fs.map(x=>{const u='/api/files/'+x.id,n=esc(x.name);return /^
 const FILES='image/*,audio/*,video/mp4,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip';
 const upFile=async file=>{if(file.size>20*1024*1024)throw new Error('Fayl 20 MB dan katta');const fd=new FormData();fd.append('file',file);return api('POST','/files',fd)};
 /** Server xatosi: qaysi maydonga tegishli boʻlsa, oʻshanda; aks holda pastdagi xabarda. Forma qimirlamaydi. */
-const formErr=(f,m)=>{unmark(f);if(!m)return;const L=[...f.querySelectorAll('label.f input:not([type=file]):not([type=hidden]),label.f textarea')].filter(e=>e.offsetParent),t=/raqam|telefon/i.test(m)&&L.find(e=>e.type==='tel')||/email/i.test(m)&&L.find(e=>/mail|user/.test(e.id))||/summa|narx|qoldiq/i.test(m)&&L.find(e=>e.dataset.sum!=null)||(L.length===1?L[0]:null);if(t){mark(t,m);t.focus()}else toast(m)};
+const formErr=(f,m)=>{unmark(f);if(!m)return;const L=[...f.querySelectorAll('label.f input:not([type=file]):not([type=hidden]),label.f textarea')].filter(e=>e.offsetParent),t=/raqam|telefon/i.test(m)&&L.find(e=>e.type==='tel')||/email/i.test(m)&&L.find(e=>/mail|user/.test(e.id))||/summa|narx|qoldiq/i.test(m)&&L.find(e=>e.dataset.sum!=null)||/baho/i.test(m)&&L.find(e=>e.id==='g-sc')||/tuzatish/.test(m)&&L.find(e=>e.id==='g-fb')||(L.length===1?L[0]:null);if(t){mark(t,m);t.focus()}else toast(m)};
 const page=(h,w='')=>`<div class="page ${w}">${h}</div>`;
 /** Keng ekranda ustunli jadval, telefonda oddiy qator. cells: [html, faqatKeng?] */
 const table=(cols,heads,rows)=>`<div class="tb" style="--c:${cols}"><div class="th" aria-hidden="true">${heads.map(h=>`<span>${h}</span>`).join('')}<span></span></div><ul>${rows.map(r=>`<li><button class="tr" data-a="${r.a}" data-v="${esc(r.v)}">${r.cells.map(c=>Array.isArray(c)?`<span class="hm">${c[0]}</span>`:`<span>${c}</span>`).join('')}${ic('next')}</button></li>`).join('')}</ul></div>`;

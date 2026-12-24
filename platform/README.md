@@ -30,10 +30,15 @@ Kirgach, Sozlamalar → Ulanishlar boʻlimidan Telegram botni ulang. Keyingi kod
 
 - `server/core.js`: biznes qoidalari. HTTP ham, MCP ham shu yerdan oʻtadi.
 - `server/access.js`: darslar qachon ochilishi.
+- `server/cohort.js`: guruhlar, roʻyxat bilan qoʻshish, jonli darslar, davomat, eʼlonlar.
+- `server/exam.js`: imtihon, soʻrovnoma, dars bahosi, kurs tahlili.
+- `server/work.js`: sotuvchi ishlari, tayyor javoblar, filtrlar, ommaviy xabar, qayta savdo.
 - `server/hooks.js`: Telegram, Instagram, sayt formasi, OnlinePBX, Payme, Click.
 - `server/events.js`: avtomatik xabarlar va webhooklar.
 - `server/mcp.js`: Claude va ChatGPT uchun MCP (OAuth). Manzil: `PUBLIC_URL/mcp`.
-- `public/`: interfeys.
+- `public/`: interfeys. `guruh.js` Academy, `ish.js` CRM qoʻshimchalari.
+
+Tashqi dastur (masalan, Telegram bot) uchun: `GET /api/v1/groups` va `/api/v1/groups/:id`, kalit bilan (Sozlamalar → API). Guruh oʻquvchilari, telefonlari, vazifa qarzi va dars jadvali qaytadi.
 
 ## Oynalar va xatolar
 

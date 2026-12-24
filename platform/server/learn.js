@@ -1,6 +1,6 @@
 import path from 'node:path';
 import fsp from 'node:fs/promises';
-import { UPLOADS, mine, ofSubmission } from './files.js';
+import { UPLOADS, mine, ofLesson, ofSubmission } from './files.js';
 import { q, one, tx } from './db.js';
 import { Err, need, hash, token, str, phone } from './util.js';
 import { courseLessons, enrollmentAccess, myEnrollments, setting, audit } from './core.js';
@@ -9,8 +9,18 @@ import { notify, staff } from './bus.js';
 import { config, http } from './integrations.js';
 
 export { UPLOADS };
-const award = (u, key, amount) => q('insert into points(user_id,key,amount) values($1,$2,$3) on conflict do nothing returning amount', [u, key, amount]);
+export const award = (u, key, amount) => q('insert into points(user_id,key,amount) values($1,$2,$3) on conflict do nothing returning amount', [u, key, amount]);
 
+/** YouTube, Vimeo yoki Kinescope havolasi → pleyer manzili. */
+export function embedUrl(v) {
+  let u; try { u = new URL(v); } catch { throw new Err('Video havolasi notoʻgʻri'); }
+  const h = u.hostname.replace(/^(www|m)\./, ''), last = u.pathname.split('/').filter(Boolean).at(-1) || '';
+  const yt = h === 'youtu.be' ? last : /^youtube(-nocookie)?\.com$/.test(h) ? u.searchParams.get('v') || last : '';
+  if (/^[\w-]{11}$/.test(yt)) return `https://www.youtube-nocookie.com/embed/${yt}?rel=0`;
+  if (/^(player\.)?vimeo\.com$/.test(h) && /^\d+$/.test(last)) return `https://player.vimeo.com/video/${last}`;
+  if (h === 'kinescope.io' && /^[\w-]{8,}$/.test(last)) return `https://kinescope.io/embed/${last}`;
+  throw new Err('YouTube, Vimeo yoki Kinescope havolasini qoʻying');
+}
 export async function home(user, enrollment_id) {
   const all = await myEnrollments(user.id);
   const e = all.find(x => x.id === enrollment_id) || all[0];
@@ -20,7 +30,7 @@ export async function home(user, enrollment_id) {
   const mods = [];
   lessons.forEach((l, i) => { (mods[l.module] ??= { title: l.module_title, lessons: [] }).lessons.push({ id: l.id, n: i + 1, title: l.title, minutes: l.minutes, done: done.has(l.id), open: i < a.open }); });
   const flat = mods.flatMap(m => m.lessons);
-  return { courses: all.map(x => ({ id: x.id, title: x.course })), id: e.id, title: e.course, left: Math.max(0, e.price - e.paid), access: a, modules: mods, next: flat.find(l => !l.done) || null, certificate: (await one('select code from certificates where user_id=$1 and course_id=$2', [user.id, e.course_id]))?.code || null, done: flat.filter(l => l.done).length, total: flat.length, pay: { payme: !!(await config('payme')), click: !!(await config('click')), uzum: !!(await config('uzum')) } };
+  return { courses: all.map(x => ({ id: x.id, title: x.course })), id: e.id, course_id: e.course_id, title: e.course, about: (await one('select about from courses where id=$1', [e.course_id])).about, left: Math.max(0, e.price - e.paid), access: a, modules: mods, next: flat.find(l => !l.done) || null, certificate: (await one('select code from certificates where user_id=$1 and course_id=$2', [user.id, e.course_id]))?.code || null, done: flat.filter(l => l.done).length, total: flat.length, pay: { payme: !!(await config('payme')), click: !!(await config('click')), uzum: !!(await config('uzum')) } };
 }
 /** Dars faqat toʻlovi yetgan oʻquvchiga ochiladi. Hamma dars yoʻllari shu yerdan oʻtadi. */
 export async function lessonFor(user, id) {
@@ -36,6 +46,7 @@ export async function lessonView(user, id) {
   l.module.lessons.forEach(x => { x.done = seen.has(x.id); });
   return { id: l.id, n: l.n, title: l.title, minutes: l.minutes, notes: l.notes, module: l.module, task: !!l.task, video: l.video?.provider || null, next: l.next,
     quiz: l.quiz ? { q: l.quiz.q, options: l.quiz.options } : null, done: !!await one('select 1 from progress where user_id=$1 and lesson_id=$2', [user.id, id]),
+    files: await ofLesson(id), stars: (await one('select stars from ratings where user_id=$1 and lesson_id=$2', [user.id, id]))?.stars || 0,
     ai: await ai.aiOn(), wm: (await setting('protect')).wm ? `${user.name}, +${user.phone}` : null };
 }
 export async function play(user, id) {
@@ -46,6 +57,7 @@ export async function play(user, id) {
     await q(`insert into play_sessions(token_hash,user_id,lesson_id,session_hash,expires_at) values($1,$2,$3,$4,now()+interval '4 hours')`, [hash(t), user.id, id, user.session_hash]);
   });
   if (v.provider === 'file') return { token: t, src: '/video/' + t };
+  if (v.provider === 'embed') return { token: t, frame: v.url };
   const c = need(await config('drm'), 'Video xizmati uzilgan', 503);
   const annotate = p.wm ? JSON.stringify([{ type: 'rtext', text: `${user.name} +${user.phone}`, alpha: '0.35', color: '0xFFFFFF', size: '15', interval: '5000' }]) : undefined;
   const d = await http(`${process.env.VDO_API || 'https://dev.vdocipher.com'}/api/videos/${encodeURIComponent(v.id)}/otp`, { json: { ttl: 300, ...(annotate ? { annotate } : {}) }, headers: { authorization: 'Apisecret ' + c.secret } });
@@ -72,20 +84,23 @@ export async function quiz(user, id, choice) {
   const first = await q('insert into points(user_id,key,amount) values($1,$2,$3) on conflict do nothing returning amount', [user.id, 'quiz:' + id, ok ? 10 : 0]);
   return { ok, answer: z.answer, points: first[0]?.amount || 0 };
 }
-const homeworkRows = u => q(`select l.id lesson_id,l.title,l.task,s.status,s.answer,s.feedback,s.ai_feedback from enrollments e join modules m on m.course_id=e.course_id join lessons l on l.module_id=m.id left join submissions s on s.lesson_id=l.id and s.user_id=$1
-  where e.user_id=$1 and l.published and l.task<>'' and (s.id is not null or exists(select 1 from progress p where p.user_id=$1 and p.lesson_id=l.id)) order by (coalesce(s.status,'new') in ('new','fix')) desc, m.position,l.position`, [u]);
+/** Muddat dars koʻrilgan kundan sanaladi: guruh qachon boshlangani ahamiyatsiz. */
+const DUE = `case when l.task_days>0 then p.done_at+l.task_days*interval '1 day' end`;
+const homeworkRows = u => q(`select l.id lesson_id,l.title,l.task,s.status,s.answer,s.feedback,s.ai_feedback,s.score,${DUE} due_at from enrollments e join modules m on m.course_id=e.course_id join lessons l on l.module_id=m.id left join submissions s on s.lesson_id=l.id and s.user_id=$1 left join progress p on p.lesson_id=l.id and p.user_id=$1
+  where e.user_id=$1 and l.published and l.task<>'' and (s.id is not null or p.user_id is not null) order by (coalesce(s.status,'new') in ('new','fix')) desc, m.position,l.position`, [u]);
 export const homework = user => homeworkRows(user.id);
 export async function homeworkFor(user, id) {
   const l = await lessonFor(user, id); need(l.task, 'Bu darsda vazifa yoʻq', 404);
-  const { sid, ...s } = await one('select id sid,status,answer,feedback,ai_feedback from submissions where user_id=$1 and lesson_id=$2', [user.id, id]) || {};
-  return { lesson_id: id, title: l.title, task: l.task, status: 'new', ...s, files: sid ? await ofSubmission(sid) : [] };
+  const { sid, ...s } = await one('select id sid,status,answer,feedback,ai_feedback,score from submissions where user_id=$1 and lesson_id=$2', [user.id, id]) || {};
+  const due = await one(`select ${DUE} due_at from lessons l join progress p on p.lesson_id=l.id and p.user_id=$1 where l.id=$2`, [user.id, id]);
+  return { lesson_id: id, title: l.title, task: l.task, due_at: due?.due_at || null, status: 'new', ...s, files: sid ? await ofSubmission(sid) : [] };
 }
 export async function submit(user, id, answer, file_ids = []) {
   const l = await lessonFor(user, id); need(l.task, 'Bu darsda vazifa yoʻq', 404);
   answer = str(answer, 20000); file_ids = Array.isArray(file_ids) ? [...new Set(file_ids)].slice(0, 5) : [];
   if (!answer && !file_ids.length) throw new Err('Javob yozing yoki fayl qoʻshing');
   const keep = []; for (const f of file_ids) keep.push((await one('select f.id from files f join submissions s on s.id=f.submission_id where f.id::text=$1 and s.user_id=$2 and s.lesson_id=$3', [String(f), user.id, id]) || await mine(user, String(f))).id);
-  const s = await tx(async () => { const s = await one(`insert into submissions(lesson_id,user_id,answer) values($1,$2,$3) on conflict(user_id,lesson_id) do update set answer=$3,status='wait',ai_score=null,ai_feedback=null,feedback=null,created_at=now() where submissions.status='fix' returning id`, [id, user.id, answer]);
+  const s = await tx(async () => { const s = await one(`insert into submissions(lesson_id,user_id,answer) values($1,$2,$3) on conflict(user_id,lesson_id) do update set answer=$3,status='wait',ai_score=null,ai_feedback=null,feedback=null,score=null,created_at=now() where submissions.status='fix' returning id`, [id, user.id, answer]);
     need(s, 'Bu vazifa allaqachon topshirilgan');
     await q('update files set submission_id=null where submission_id=$1 and not id=any($2::uuid[])', [s.id, keep]); if (keep.length) await q('update files set submission_id=$1 where id=any($2::uuid[])', [s.id, keep]);
     return s; });
@@ -124,14 +139,15 @@ export async function askCurator(user, id, body) { await lessonFor(user, id); co
 
 /* ---------- Kurator ---------- */
 export const reviews = () => q(`select s.id,u.name,l.title from submissions s join users u on u.id=s.user_id join lessons l on l.id=s.lesson_id where s.status='wait' order by s.created_at`);
-export const reviewOne = async id => { const r = need(await one(`select s.id,u.name,l.title,l.task,s.answer,s.ai_score,s.ai_feedback from submissions s join users u on u.id=s.user_id join lessons l on l.id=s.lesson_id where s.id=$1 and s.status='wait'`, [id]), 'Allaqachon tekshirilgan', 404); return { ...r, files: await ofSubmission(id) }; };
-export async function grade(actor, id, { status, feedback }) {
+export const reviewOne = async id => { const r = need(await one(`select s.id,u.name,l.title,l.task,s.answer,s.ai_score,s.ai_feedback,coalesce(s.created_at>${DUE},false) late from submissions s join users u on u.id=s.user_id join lessons l on l.id=s.lesson_id left join progress p on p.user_id=s.user_id and p.lesson_id=s.lesson_id where s.id=$1 and s.status='wait'`, [id]), 'Allaqachon tekshirilgan', 404); return { ...r, files: await ofSubmission(id) }; };
+export async function grade(actor, id, { status, feedback, score = null }) {
   if (!['ok', 'fix'].includes(status)) throw new Err('Holat notoʻgʻri');
   if (status === 'fix') need(str(feedback), 'Nimani tuzatish kerakligini yozing');
-  const s = need(await one(`update submissions set status=$2,feedback=$3,reviewed_by=$4 where id=$1 and status='wait' returning user_id,lesson_id`, [id, status, str(feedback), actor.id]), 'Allaqachon tekshirilgan', 404);
+  if (score !== null && (!Number.isInteger(score) || score < 0 || score > 100)) throw new Err('Baho 0 dan 100 gacha');
+  const s = need(await one(`update submissions set status=$2,feedback=$3,reviewed_by=$4,score=$5 where id=$1 and status='wait' returning user_id,lesson_id`, [id, status, str(feedback), actor.id, score]), 'Allaqachon tekshirilgan', 404);
   const t = await one('select l.title,u.name from lessons l, users u where l.id=$1 and u.id=$2', [s.lesson_id, s.user_id]);
   await audit(actor, 'vazifa', `${t.name}, «${t.title}»: ${status === 'ok' ? 'qabul qilindi' : 'qaytarildi'}`);
-  await notify(s.user_id, { kind: 'grade', title: status === 'ok' ? `«${t.title}» qabul qilindi` : `«${t.title}» qaytarildi`, body: str(feedback), link: 'vazifalar/' + s.lesson_id });
+  await notify(s.user_id, { kind: 'grade', title: status === 'ok' ? `«${t.title}» qabul qilindi` : `«${t.title}» qaytarildi`, body: [score !== null && `Baho: ${score}`, str(feedback)].filter(Boolean).join('. '), link: 'vazifalar/' + s.lesson_id });
 }
 export const questions = () => q(`select x.id,x.body,x.created_at,u.name,l.title from questions x join users u on u.id=x.user_id left join lessons l on l.id=x.lesson_id where x.answer is null order by x.id`);
 export async function answer(actor, id, body) {
@@ -143,9 +159,9 @@ export async function remind(user_id) {
   await notify(user_id, { kind: 'remind', title: 'Darslaringiz sizni kutyapti', body: 'Bugun bittasini koʻring.', link: 'darslar' });
   return { telegram: !!u.telegram_id && u.tg_on };
 }
-/** Hamma eʼlon qilingan dars koʻrilsa, sertifikat bir marta beriladi. */
-async function certificate(user, course_id) {
-  const left = await one(`select 1 from lessons l join modules m on m.id=l.module_id where m.course_id=$1 and l.published and not exists(select 1 from progress p where p.user_id=$2 and p.lesson_id=l.id) limit 1`, [course_id, user.id]);
+/** Hamma dars koʻrilib, hamma imtihon topshirilsa, sertifikat bir marta beriladi. */
+export async function certificate(user, course_id) {
+  const left = await one(`select 1 from lessons l join modules m on m.id=l.module_id where m.course_id=$1 and l.published and not exists(select 1 from progress p where p.user_id=$2 and p.lesson_id=l.id) union all select 1 from exams x join modules m on m.id=x.module_id where m.course_id=$1 and x.published and not exists(select 1 from tries t where t.exam_id=x.id and t.user_id=$2 and t.passed) limit 1`, [course_id, user.id]);
   if (left) return null;
   const code = token(9).replace(/[-_]/g, 'x').slice(0, 10).toUpperCase();
   await q('insert into certificates(code,user_id,course_id,name) values($1,$2,$3,$4) on conflict do nothing', [code, user.id, course_id, user.name]);
@@ -155,15 +171,16 @@ export const certificateView = code => one('select x.code,x.name,x.issued_at,c.t
 
 /* ---------- Kurs tahriri ---------- */
 export async function editor(course_id) {
-  const cs = await q('select id,title,price,published from courses order by id'), c = cs.find(x => x.id === course_id) || cs[0];
+  const cs = await q('select id,title,price,published,about from courses order by id'), c = cs.find(x => x.id === course_id) || cs[0];
   if (!c) return { courses: [], modules: [] };
   const mods = await q('select id,title from modules where course_id=$1 order by position,id', [c.id]);
-  const ls = await q('select l.id,l.module_id,l.title,l.minutes,l.notes,l.task,l.quiz,l.video,l.published from lessons l join modules m on m.id=l.module_id where m.course_id=$1 order by l.position,l.id', [c.id]);
+  const ls = await q(`select l.id,l.module_id,l.title,l.minutes,l.notes,l.task,l.quiz,l.video,l.published,l.task_days,(select coalesce(json_agg(json_build_object('id',f.id,'name',f.name,'size',f.size) order by f.created_at),'[]') from files f where f.lesson_id=l.id) files from lessons l join modules m on m.id=l.module_id where m.course_id=$1 order by l.position,l.id`, [c.id]);
   return { courses: cs, id: c.id, title: c.title, price: c.price, modules: mods.map(m => ({ ...m, lessons: ls.filter(l => l.module_id === m.id) })) };
 }
-export async function saveCourse(actor, { id, title, price, published = true }) {
+export async function saveCourse(actor, { id, title, price, published = true, about }) {
   title = need(str(title, 200), 'Nomini yozing'); if (!Number.isInteger(price) || price < 1000) throw new Err('Narxni kiriting');
   const r = id ? await one('update courses set title=$2,price=$3,published=$4 where id=$1 returning id', [id, title, price, !!published]) : await one('insert into courses(title,price) values($1,$2) returning id', [title, price]);
+  if (r && about !== undefined) await q('update courses set about=$2 where id=$1', [r.id, str(about, 4000)]);
   await audit(actor, 'kurs', title); return need(r, 'Kurs topilmadi', 404);
 }
 export async function saveModule(actor, { id, course_id, title }) {
@@ -179,11 +196,16 @@ export async function saveLesson(actor, p) {
     if (options.length < 2 || !Number.isInteger(p.quiz.answer) || !options[p.quiz.answer]) throw new Err('Savolga kamida 2 variant va toʻgʻri javob kerak');
     quiz = { q: str(p.quiz.q, 500), options, answer: p.quiz.answer };
   }
+  const days = Number(p.task_days) || 0; if (!Number.isInteger(days) || days < 0 || days > 365) throw new Err('Vazifa muddati 0 dan 365 kungacha');
+  const embed = p.embed ? { provider: 'embed', url: embedUrl(p.embed) } : null;
   const min = Number(p.minutes) || 0; if (!Number.isInteger(min) || min < 0 || min > 600) throw new Err('Daqiqani kiriting');
   const v = [title, min, str(p.notes, 50000), str(p.task, 10000), quiz && JSON.stringify(quiz), !!p.published];
   let r;
   if (p.id) r = need(await one('update lessons set title=$1,minutes=$2,notes=$3,task=$4,quiz=$5,published=$6 where id=$7 returning id', [...v, p.id]), 'Dars topilmadi', 404);
   else { need(await one('select 1 from modules where id=$1', [p.module_id]), 'Modul topilmadi', 404); r = await one('insert into lessons(title,minutes,notes,task,quiz,published,module_id,position) values($1,$2,$3,$4,$5,$6,$7,(select coalesce(max(position),0)+1 from lessons where module_id=$7)) returning id', [...v, p.module_id]); }
+  if (p.task_days !== undefined) await q('update lessons set task_days=$2 where id=$1', [r.id, days]);
+  if (embed) await q('update lessons set video=$2 where id=$1', [r.id, embed]);
+  if (p.embed === '') await q(`update lessons set video=null where id=$1 and video->>'provider'='embed'`, [r.id]);
   if (p.drm_id) await q('update lessons set video=$2 where id=$1', [r.id, { provider: 'drm', id: need(/^[\w-]{8,64}$/.test(p.drm_id) && p.drm_id, 'VdoCipher ID notoʻgʻri') }]);
   await audit(actor, 'dars', title); return r;
 }
@@ -196,6 +218,7 @@ export async function deleteLesson(actor, id) {
 }
 export async function deleteModule(actor, id) {
   if (await one('select 1 from lessons where module_id=$1 limit 1', [id])) throw new Err('Avval ichidagi darslarni oʻchiring');
+  if (await one('select 1 from exams where module_id=$1 limit 1', [id])) throw new Err('Avval ichidagi imtihonni oʻchiring');
   const m = await one('delete from modules where id=$1 returning title', [id]); await audit(actor, 'modul_ochirish', m?.title || '');
 }
 /** dir: -1 yuqoriga, 1 pastga. table: lessons | modules */
@@ -212,6 +235,14 @@ export async function setVideo(id, file) {
   if (!old) { await drop(file); throw new Err('Dars topilmadi', 404); }
   await q('update lessons set video=$2 where id=$1', [id, { provider: 'file', id: file }]); if (old.video?.provider === 'file') await drop(old.video.id);
 }
+
+/** Darsga biriktirilgan qoʻllanma, rasm yoki ovoz. */
+export async function addFile(user, id, file_id) {
+  need(await one('select 1 from lessons where id=$1', [id]), 'Dars topilmadi', 404); const f = await mine(user, String(file_id));
+  if ((await ofLesson(id)).length >= 20) throw new Err('Bitta darsga 20 tagacha fayl');
+  await q('update files set lesson_id=$2 where id=$1', [f.id, id]);
+}
+export const dropFile = fid => q(`update files set lesson_id=null, created_at=now() where id::text=$1 and lesson_id is not null`, [String(fid)]);
 
 /* ---------- Jamoa ---------- */
 export const team = () => q(`select id,name,phone,role,ext,active from users where role<>'student' and active order by array_position(array['founder','seller','curator'],role),name`);

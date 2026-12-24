@@ -45,7 +45,8 @@ export async function tick(now = Date.now()) {
       (a.trigger='late' and exists(select 1 from enrollments e where e.lead_id=l.id and e.due_at<now()-interval '1 day' and e.price>(select coalesce(sum(amount),0) from payments p where p.enrollment_id=e.id and refunded_at is null)))
       or (a.trigger='silent' and l.waiting_since is null and (select dir='out' and created_at<now()-interval '1 day' and created_at>now()-interval '7 days' from messages m where m.lead_id=l.id and dir<>'sys' order by id desc limit 1))) on conflict do nothing`);
   let n = 0; while (n < 100 && await step(now)) n++;
-  for (const f of [flush, reminders, deliver]) await f().catch(e => console.error(f.name, e.message)); // biri yiqilsa, qolgani ishlaydi
+  const cohort = await import('./cohort.js'), work = await import('./work.js');
+  for (const f of [flush, reminders, cohort.lessonReminders, work.taskReminders, function broadcasts() { return work.sendBroadcasts(now); }, deliver]) await f().catch(e => console.error(f.name, e.message)); // biri yiqilsa, qolgani ishlaydi
   return n;
 }
 async function step(now) {

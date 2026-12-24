@@ -115,6 +115,37 @@ alter table notifications add push_at timestamptz;
 create table push_subs(endpoint text primary key, user_id int not null references users on delete cascade, session_hash text not null references sessions on delete cascade, keys jsonb not null, created_at timestamptz not null default now());
 create table uzum_tx(id text primary key, order_id int not null references orders, amount bigint not null, state text not null default 'CREATED', create_time bigint not null, confirm_time bigint, reverse_time bigint);
 create table backed(name text primary key, at timestamptz not null default now());
+`, `
+alter table courses add about text not null default '';
+alter table lessons add task_days int not null default 0 check(task_days>=0);
+alter table submissions add score int check(score between 0 and 100);
+alter table files add lesson_id int references lessons on delete cascade;
+create index files_lesson on files(lesson_id) where lesson_id is not null;
+create table groups(id serial primary key, course_id int not null references courses on delete cascade, title text not null, curator_id int references users on delete set null, starts_on date, active boolean not null default true, created_at timestamptz not null default now());
+alter table enrollments add group_id int references groups on delete set null;
+create index enrollments_group on enrollments(group_id);
+create table meetings(id serial primary key, group_id int not null references groups on delete cascade, title text not null, starts_at timestamptz not null, minutes int not null default 90, url text not null default '');
+create index meetings_at on meetings(starts_at); create index meetings_group on meetings(group_id);
+create table attendance(meeting_id int not null references meetings on delete cascade, user_id int not null references users on delete cascade, status text not null check(status in ('yes','late','no')), primary key(meeting_id,user_id));
+create table posts(id serial primary key, course_id int not null references courses on delete cascade, group_id int references groups on delete cascade, title text not null, body text not null default '', user_id int references users on delete set null, created_at timestamptz not null default now());
+create table exams(id serial primary key, module_id int not null references modules on delete cascade, title text not null, questions jsonb not null, pass int not null default 70, minutes int not null default 0, attempts int not null default 0, published boolean not null default false, created_at timestamptz not null default now());
+create table tries(id serial primary key, exam_id int not null references exams on delete cascade, user_id int not null references users on delete cascade, questions jsonb not null, answers jsonb, score int, passed boolean, started_at timestamptz not null default now(), finished_at timestamptz);
+create unique index tries_open on tries(exam_id,user_id) where finished_at is null; create index tries_user on tries(user_id,exam_id);
+create table surveys(id serial primary key, course_id int not null references courses on delete cascade, title text not null, questions jsonb not null, anon boolean not null default false, active boolean not null default true, created_at timestamptz not null default now());
+create table survey_answers(survey_id int not null references surveys on delete cascade, user_id int not null references users on delete cascade, answers jsonb not null, created_at timestamptz not null default now(), primary key(survey_id,user_id));
+create table ratings(user_id int not null references users on delete cascade, lesson_id int not null references lessons on delete cascade, stars int not null check(stars between 1 and 5), note text not null default '', created_at timestamptz not null default now(), primary key(user_id,lesson_id));
+alter table users add plan bigint not null default 0 check(plan>=0);
+alter table fields add from_stage int references stages on delete set null;
+create table tasks(id serial primary key, lead_id int not null references leads on delete cascade, user_id int references users on delete set null, kind text not null, body text not null default '', due_at timestamptz not null, done_at timestamptz, result text, created_by int references users on delete set null, created_at timestamptz not null default now());
+create index tasks_open on tasks(due_at) where done_at is null; create index tasks_lead on tasks(lead_id);
+create table stage_log(id bigserial primary key, lead_id int not null references leads on delete cascade, stage_id int not null references stages on delete cascade, at timestamptz not null default now());
+create index stage_log_lead on stage_log(lead_id);
+insert into stage_log(lead_id,stage_id,at) select id,stage_id,created_at from leads;
+create table templates(id serial primary key, title text not null, body text not null);
+create table views(id serial primary key, user_id int not null references users on delete cascade, name text not null, query jsonb not null);
+create table broadcasts(id serial primary key, body text not null, user_id int references users on delete set null, created_at timestamptz not null default now());
+create table broadcast_items(broadcast_id int not null references broadcasts on delete cascade, lead_id int not null references leads on delete cascade, status text not null default 'wait' check(status in ('wait','ok','error')), error text, primary key(broadcast_id,lead_id));
+create index broadcast_wait on broadcast_items(broadcast_id,lead_id) where status='wait';
 `];
 
 export async function migrate() {

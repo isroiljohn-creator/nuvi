@@ -24,9 +24,10 @@ export async function save({ name, mime, from, user_id = null, message_id = null
   return one('insert into files(id,name,mime,size,user_id,message_id) values($1,$2,$3,$4,$5,$6) returning id,name,mime,size', [id, name, T[ext(name)], size, user_id, message_id]);
 }
 /** Foydalanuvchining oʻzi yuklagan, hali hech narsaga biriktirilmagan fayli. */
-export const mine = async (user, id) => need(/^[0-9a-f-]{36}$/.test(id) && await one('select * from files where id=$1 and user_id=$2 and message_id is null and submission_id is null', [id, user.id]), 'Fayl topilmadi, qaytadan yuklang');
+export const mine = async (user, id) => need(/^[0-9a-f-]{36}$/.test(id) && await one('select * from files where id=$1 and user_id=$2 and message_id is null and submission_id is null and lesson_id is null', [id, user.id]), 'Fayl topilmadi, qaytadan yuklang');
 export const ofMessages = async ids => Object.groupBy(ids.length ? await q('select id,name,mime,size,message_id from files where message_id=any($1) order by created_at', [ids]) : [], f => f.message_id);
 export const ofSubmission = id => q('select id,name,mime,size from files where submission_id=$1 order by created_at', [id]);
+export const ofLesson = id => q('select id,name,mime,size from files where lesson_id=$1 order by created_at', [id]);
 export const disk = f => path.join(DIR, f.id);
 
 const send = (res, f) => {
@@ -36,7 +37,7 @@ const send = (res, f) => {
 };
 export async function view(req, res) {
   const f = /^[0-9a-f-]{36}$/.test(req.params.id) && await one('select f.*, l.owner_id from files f left join messages m on m.id=f.message_id left join leads l on l.id=m.lead_id where f.id=$1', [req.params.id]), u = req.user;
-  const ok = f && (u.role === 'founder' || f.user_id === u.id || (f.message_id && u.role === 'seller' && f.owner_id === u.id) || (f.submission_id && u.role === 'curator'));
+  const ok = f && (u.role === 'founder' || f.user_id === u.id || (f.message_id && u.role === 'seller' && f.owner_id === u.id) || ((f.submission_id || f.lesson_id) && u.role === 'curator') || (f.lesson_id && u.role === 'student' && await (await import('./learn.js')).lessonFor(u, f.lesson_id)));
   if (!ok) throw new Err('Fayl topilmadi', 404);
   send(res, f);
 }
@@ -56,7 +57,7 @@ export async function download(url, headers = {}) {
 }
 /** Diskda egasi qolmagan fayllar: 1 kundan eskisi oʻchadi. */
 export async function sweep() {
-  await q(`delete from files where message_id is null and submission_id is null and created_at<now()-interval '1 day'`);
+  await q(`delete from files where message_id is null and submission_id is null and lesson_id is null and created_at<now()-interval '1 day'`);
   const old = async p => (await fsp.stat(p)).mtimeMs < Date.now() - 864e5, clear = async (dir, keep) => {
     if (!fs.existsSync(dir)) return;
     for (const d of await fsp.readdir(dir, { withFileTypes: true })) if (d.isFile() && /^[0-9a-f-]{36}(\.mp4)?$/.test(d.name) && !keep.has(d.name) && await old(path.join(dir, d.name))) await fsp.rm(path.join(dir, d.name), { force: true });

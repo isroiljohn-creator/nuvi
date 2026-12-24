@@ -14,6 +14,8 @@ import { sessionUser } from './auth.js';
 import { sendToLead } from './hooks.js';
 import * as core from './core.js';
 import * as learn from './learn.js';
+import * as cohort from './cohort.js';
+import * as work from './work.js';
 import { notify, staff } from './bus.js';
 import { linkTo } from './products.js';
 
@@ -31,10 +33,13 @@ export const TOOLS = {
   kechikkan_tolovlar: T('read', 'Qarzlar', 'Qoldiq toʻlovi bor oʻquvchilar va necha kun kechikkani.', {}, () => core.debts()),
   oquvchilar: T('read', 'Oʻquvchilar', 'Oʻquvchilar, ochiq darslar soni va oʻzlashtirish.', {}, async () => (await core.students()).map(s => ({ yozilish_id: s.id, ism: s.name, kurs: s.course, korgan: s.done, ochiq: s.access.open, jami: s.access.n, holat: s.access.why, oxirgi_kirish: s.last_seen }))),
   kurs_tuzilmasi: T('read', 'Kurs tuzilmasi', 'Kursning modullari va darslari (ID bilan).', { kurs_id: id.optional() }, async a => { const e = await learn.editor(a.kurs_id); return { ...e, modules: e.modules.map(m => ({ id: m.id, nomi: m.title, darslar: m.lessons.map(l => ({ id: l.id, nomi: l.title, elon: l.published, video: !!l.video })) })) }; }),
+  guruhlar: T('read', 'Guruhlar', 'Oʻquv guruhlari, oʻquvchilar soni va keyingi jonli dars.', {}, () => cohort.groups()),
+  guruh: T('read', 'Guruh', 'Bitta guruh: oʻquvchilar, oʻzlashtirish, topshirilmagan vazifalar, davomat va dars jadvali.', { guruh_id: id }, (a, u) => cohort.groupView(u, a.guruh_id)),
   tekshiruv_navbati: T('read', 'Tekshiruv navbati', 'Tekshirilmagan uyga vazifalar matni bilan.', {}, async () => Promise.all((await learn.reviews()).slice(0, 20).map(r => learn.reviewOne(r.id)))),
   lid_yaratish: T('write', 'Lid yaratish', 'Yangi lid qoʻshadi.', { ism: z.string(), telefon: z.string().optional(), kurs_id: id.optional() }, (a, u) => core.createLead(u, { name: a.ism, phone: a.telefon, course_id: a.kurs_id }), a => `Yangi lid: ${a.ism}`),
   lid_yangilash: T('write', 'Lidni yangilash', 'Bosqich, sotuvchi, teglar yoki keyingi qadam vaqtini oʻzgartiradi.', { lid_id: id, bosqich_id: id.optional(), sotuvchi_id: id.optional(), teglar: z.array(z.string()).optional(), keyingi_qadam: z.iso.datetime({ offset: true }).optional() },
     async (a, u) => { await core.updateLead(u, a.lid_id, Object.fromEntries(Object.entries({ stage_id: a.bosqich_id, owner_id: a.sotuvchi_id, tags: a.teglar, next_at: a.keyingi_qadam }).filter(([, v]) => v !== undefined))); return 'Yangilandi'; }, async a => `${await name(a.lid_id)}: karta oʻzgaradi (${Object.entries(a).filter(([k]) => k !== 'lid_id').map(([k, v]) => k + ' ' + v).join(', ')})`),
+  ish_qoshish: T('write', 'Ish qoʻshish', 'Lid boʻyicha sotuvchiga ish qoʻyadi.', { lid_id: id, tur: z.enum(['call', 'meet', 'write', 'other']), matn: z.string().optional(), vaqt: z.iso.datetime({ offset: true }) }, (a, u) => work.addTask(u, a.lid_id, { kind: a.tur, body: a.matn, due_at: a.vaqt }), async a => `${await name(a.lid_id)}: ${work.KINDS[a.tur]}, ${a.vaqt}`),
   xabar_yuborish: T('write', 'Xabar yuborish', 'Mijozga u yozgan kanalda (Telegram, Instagram, email) xabar yuboradi.', { lid_id: id, matn: z.string().max(1000) }, async (a, u) => { await sendToLead(u, await core.getLead(u, a.lid_id), a.matn); return 'Yuborildi'; }, async a => `${await name(a.lid_id)}ga xabar: «${a.matn}»`),
   dars_saqlash: T('write', 'Dars saqlash', 'Dars yaratadi (modul_id bilan) yoki tahrirlaydi (dars_id bilan). Yangi dars qoralama boʻladi.', { dars_id: id.optional(), modul_id: id.optional(), nomi: z.string(), konspekt: z.string().optional(), vazifa: z.string().optional(), daqiqa: z.number().int().optional() },
     async (a, u) => { const o = a.dars_id ? need(await one('select * from lessons where id=$1', [a.dars_id]), 'Dars topilmadi') : {}; return learn.saveLesson(u, { ...o, id: a.dars_id, module_id: a.modul_id, title: a.nomi, notes: a.konspekt ?? o.notes, task: a.vazifa ?? o.task, minutes: a.daqiqa ?? o.minutes, published: o.published ?? false }); }, a => `Dars: «${a.nomi}»`),

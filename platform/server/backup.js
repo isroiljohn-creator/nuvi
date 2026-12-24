@@ -84,7 +84,7 @@ async function upload(name) {
     await putS3(c, 'nuvi/baza/' + name, path.join(DIR, name));
     const done = new Set((await q('select name from backed')).map(r => r.name)), send = async (key, file) => { if (done.has(key) || !fs.existsSync(file)) return; await putS3(c, 'nuvi/' + key, file); await q('insert into backed values($1) on conflict do nothing', [key]); };
     for (const v of await q(`select video->>'id' id from lessons where video->>'provider'='file'`)) await send('video/' + v.id, path.join(UPLOADS, v.id));
-    for (const f of await q('select id from files where message_id is not null or submission_id is not null')) await send('fayl/' + f.id, path.join(FILES, f.id));
+    for (const f of await q('select id from files where message_id is not null or submission_id is not null or lesson_id is not null')) await send('fayl/' + f.id, path.join(FILES, f.id));
     await markOk('s3');
   } catch (e) { await markBad('s3', e); throw e; }
 }

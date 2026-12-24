@@ -10,7 +10,7 @@ export function access({ price, paid, override = '', due_at }, lessons, rules = 
   const r = (open, why, k = '') => ({ open, n, why, k, lateDays });
   if (override === 'open') return r(n, 'Qoʻlda ochilgan', 'ok');
   if (override === 'close') return r(0, 'Qoʻlda yopilgan', 'bad');
-  if (paid >= price) return r(n, 'Toʻliq toʻlagan', 'ok');
+  if (paid >= price) return r(n, price ? 'Toʻliq toʻlagan' : 'Pulsiz', 'ok');
   if (rules.late && lateDays > rules.grace) return r(demo, `${lateDays} kun kechikkan`, 'bad');
   if (rules.mode === 'toliq') return r(demo, 'Toʻliq toʻlamagan', 'bad');
   const modules = new Set(lessons.map(l => l.module)).size, k = Math.floor(paid * modules / price);

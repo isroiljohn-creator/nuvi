@@ -9,6 +9,9 @@ import { Err, need, hash, token, str } from './util.js';
 import { role, startLogin, verifyLogin, COOKIE, cookieOpts, sessionUser } from './auth.js';
 import * as core from './core.js';
 import * as learn from './learn.js';
+import * as cohort from './cohort.js';
+import * as exam from './exam.js';
+import * as work from './work.js';
 import * as ev from './events.js';
 import * as mcp from './mcp.js';
 import { list, connectService, disconnectService, pbxCall, base } from './integrations.js';
@@ -43,6 +46,8 @@ api.get('/v1/leads', h(req => core.listLeads(req.user, { search: str(req.query.s
 api.get('/v1/schema', h(() => core.schema()));
 api.post('/v1/leads', h(req => core.createLead(req.user, { ...req.body, owner_id: undefined, source: 'api' })));
 api.patch('/v1/leads/:id', h(async req => ({ id: await core.updateLead(req.user, id(req), req.body) })));
+api.get('/v1/groups', h(() => cohort.groups()));
+api.get('/v1/groups/:id', h(req => cohort.groupView(req.user, id(req))));
 
 /* Ommaviy: saytlar shu yerdan tahrirlangan matnni oladi */
 api.get('/site-content/:site', limit(6000), cors, h(async (req, res) => { res.set('cache-control', 'public, max-age=30'); return sites.published(req.params.site); }));
@@ -57,7 +62,7 @@ api.post('/logout', h(async (req, res) => { if (req.cookies[COOKIE]) await q('de
 api.get('/me', h(async req => {
   const at = { product: productOf(req), urls: urls() }, u = await sessionUser(req); if (!u) return { user: null, ...at };
   const c = { ...at };
-  if (['seller', 'founder'].includes(u.role)) { c.bugun = (await core.today(u)).length; c.schema = await core.schema(); c.companies = (await one('select count(*)::int n from companies')).n; c.ai = await ai.aiOn(); }
+  if (['seller', 'founder'].includes(u.role)) { c.bugun = (await core.today(u)).length; c.schema = await core.schema(); c.ishlar = await work.dueCount(u); c.views = await work.views(u); c.companies = (await one('select count(*)::int n from companies')).n; c.ai = await ai.aiOn(); }
   if (['curator', 'founder'].includes(u.role)) { c.tekshiruv = (await learn.reviews()).length; c.savollar = (await learn.questions()).length; }
   if (u.role === 'student') c.vazifalar = (await learn.homework(u)).filter(x => !x.status || x.status === 'fix').length;
   c.unread = (await one('select count(*)::int n from notifications where user_id=$1 and read_at is null', [u.id])).n;
@@ -84,7 +89,7 @@ api.get('/search', any, h(req => core.searchAll(req.user, str(req.query.q, 100))
 /* ---------- CRM ---------- */
 const crm = role('seller', 'founder'), boss = role('founder'), cur = role('curator', 'founder'), stu = role('student');
 api.get('/today', crm, h(req => core.today(req.user)));
-api.get('/leads', crm, h(req => core.listLeads(req.user, { search: str(req.query.q, 100), owner: num(req.query.owner), pipeline_id: num(req.query.pipeline), tag: str(req.query.tag, 40) || null, company_id: num(req.query.company) })));
+api.get('/leads', crm, h(req => core.listLeads(req.user, { search: str(req.query.q, 100), owner: num(req.query.owner), pipeline_id: num(req.query.pipeline), tag: str(req.query.tag, 40) || null, company_id: num(req.query.company), source: str(req.query.source, 20) || null, state: str(req.query.state, 10) || null })));
 api.post('/leads', crm, h(req => core.createLead(req.user, { name: need(str(req.body.name), 'Ismni yozing'), phone: req.body.phone, course_id: req.body.course_id, pipeline_id: req.body.pipeline_id })));
 api.post('/leads/bulk', crm, h(req => core.bulk(req.user, req.body)));
 api.post('/leads/import', boss, h(req => core.importLeads(req.user, req.body)));
@@ -108,6 +113,19 @@ api.get('/calls/:id/audio', crm, async (req, res) => {
 });
 api.get('/companies', crm, h(req => core.companies(req.user, str(req.query.q, 100))));
 api.patch('/companies/:id', crm, h(req => core.saveCompany(req.user, id(req), req.body)));
+api.get('/tasks', crm, h(req => work.listTasks(req.user, { done: req.query.done === '1', who: num(req.query.who) })));
+api.post('/leads/:id/tasks', crm, h(req => work.addTask(req.user, id(req), req.body)));
+api.post('/tasks/:id/done', crm, h(req => work.doneTask(req.user, id(req), req.body.result)));
+api.delete('/tasks/:id', crm, h(req => work.deleteTask(req.user, id(req))));
+api.post('/leads/:id/deal', crm, h(req => work.newDeal(req.user, id(req), num(req.body.course_id))));
+api.post('/views', crm, h(req => work.saveView(req.user, req.body)));
+api.delete('/views/:id', crm, h(req => work.deleteView(req.user, id(req)).then(() => null)));
+api.post('/templates', boss, h(req => work.saveTemplate(req.user, req.body)));
+api.delete('/templates/:id', boss, h(req => work.deleteTemplate(id(req)).then(() => null)));
+api.get('/broadcasts', boss, h(() => work.broadcasts()));
+api.post('/broadcasts', boss, h(req => work.broadcast(req.user, req.body)));
+api.post('/broadcasts/:id/stop', boss, h(req => work.stopBroadcast(req.user, id(req))));
+api.post('/plans', boss, h(req => core.savePlans(req.user, req.body)));
 api.get('/debts', boss, h(() => core.debts()));
 api.get('/payments', boss, h(() => core.payments()));
 api.post('/payments/:id/refund', boss, h(req => core.refundManual(req.user, id(req))));
@@ -117,10 +135,16 @@ api.get('/backups', boss, h(async () => ({ list: await backup.list(), s3: (await
 api.post('/backups', boss, h(async req => { const name = await backup.run(); await core.audit(req.user, 'zaxira', name); return { name }; }));
 api.get('/backups/:name', boss, async (req, res) => { const f = backup.filePath(req.params.name); await core.audit(req.user, 'zaxira_olish', req.params.name); res.download(f); });
 api.get('/audit', boss, h(() => q('select a.id,a.via,a.action,a.detail,a.created_at,u.name from audit a left join users u on u.id=a.user_id order by a.id desc limit 200')));
-api.get('/report', boss, h(() => core.report()));
+api.get('/report', boss, h(req => core.report({ from: str(req.query.from, 10), to: str(req.query.to, 10), pipeline_id: num(req.query.pipeline) })));
 
 /* ---------- Oʻquvchi ---------- */
-api.get('/learn', stu, h(req => learn.home(req.user, num(req.query.e))));
+api.get('/learn', stu, h(async req => { const d = await learn.home(req.user, num(req.query.e)); return { ...d, ...await cohort.forStudent(req.user, d.course_id), ...await exam.forStudent(req.user, d.course_id, d.id) }; }));
+api.get('/exams/:id', stu, h(req => exam.examView(req.user, id(req))));
+api.post('/exams/:id/start', stu, h(req => exam.startExam(req.user, id(req))));
+api.post('/tries/:id', stu, h(req => exam.submitExam(req.user, id(req), req.body.answers)));
+api.get('/surveys/:id', stu, h(req => exam.surveyView(req.user, id(req))));
+api.post('/surveys/:id/answer', stu, h(req => exam.answerSurvey(req.user, id(req), req.body.answers)));
+api.post('/lessons/:id/rate', stu, h(req => exam.rate(req.user, id(req), req.body)));
 api.get('/lessons/:id', stu, h(req => learn.lessonView(req.user, id(req))));
 api.post('/lessons/:id/play', stu, h(req => learn.play(req.user, id(req))));
 api.post('/play/ping', stu, h(req => learn.ping(req.user, req.body.token)));
@@ -145,7 +169,29 @@ api.post('/questions/:id', cur, h(req => learn.answer(req.user, id(req), req.bod
 api.get('/students', cur, h(() => core.students()));
 api.post('/students/:id/remind', cur, h(req => learn.remind(id(req))));
 
+api.get('/groups', cur, h(async () => ({ list: await cohort.groups(), curators: await cohort.curators(), courses: await q('select id,title from courses order by id') })));
+api.get('/groups/:id', cur, h(req => cohort.groupView(req.user, id(req))));
+api.post('/groups/:id/meetings', cur, h(req => cohort.saveMeeting(req.user, id(req), req.body)));
+api.delete('/meetings/:id', cur, h(req => cohort.deleteMeeting(req.user, id(req))));
+api.post('/meetings/:id/marks', cur, h(req => cohort.mark(req.user, id(req), req.body.marks)));
+api.post('/groups/:id/nudge', cur, h(req => cohort.nudge(req.user, id(req))));
+api.post('/posts', cur, h(req => cohort.post(req.user, req.body)));
+
 /* ---------- Asoschi ---------- */
+api.post('/groups', boss, h(req => cohort.saveGroup(req.user, req.body)));
+api.post('/enroll', boss, h(req => cohort.enroll(req.user, req.body)));
+api.put('/enrollments/:id/group', boss, h(req => cohort.setGroup(req.user, id(req), num(req.body.group_id))));
+api.get('/courses/:id/analytics', boss, h(req => exam.analytics(id(req))));
+api.get('/courses/:id/exams', boss, h(req => exam.examList(id(req))));
+api.post('/exams', boss, h(req => exam.saveExam(req.user, req.body)));
+api.delete('/exams/:id', boss, h(req => exam.deleteExam(req.user, id(req))));
+api.get('/exams/:id/results', boss, h(req => exam.examResults(id(req))));
+api.get('/courses/:id/surveys', boss, h(req => exam.surveys(id(req))));
+api.post('/surveys', boss, h(req => exam.saveSurvey(req.user, req.body)));
+api.delete('/surveys/:id', boss, h(req => exam.deleteSurvey(req.user, id(req))));
+api.get('/surveys/:id/results', boss, h(req => exam.surveyResults(id(req))));
+api.post('/lessons/:id/files', boss, h(req => learn.addFile(req.user, id(req), req.body.file_id)));
+api.delete('/lesson-files/:fid', boss, h(req => learn.dropFile(req.params.fid).then(() => null)));
 api.put('/enrollments/:id/override', boss, h(req => core.setOverride(req.user, id(req), req.body.value)));
 api.get('/courses', boss, h(req => learn.editor(num(req.query.id))));
 api.post('/courses', boss, h(req => learn.saveCourse(req.user, req.body)));
