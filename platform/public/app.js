@@ -23,7 +23,7 @@ const NAV={bugun:['Bugun','day'],lidlar:['Lidlar','board'],ishlar:['Ishlar','tas
 const co=()=>ME?.companies?['kompaniyalar']:[];
 const ROLES={
  seller:['Sotuvchi',()=>({CRM:['bugun','lidlar','ishlar','suhbatlar','qongiroqlar','natija',...co()]})],
- head:['Sotuv rahbari',()=>({CRM:['nazorat','lidlar','ishlar','suhbatlar','qongiroqlar','tolovlar','hisobot',...co()]})],
+ head:['Sotuv rahbari',()=>({CRM:['nazorat','lidlar','ishlar','suhbatlar','qongiroqlar','hisobot',...co()]})],
  student:['Oʻquvchi',()=>({Academy:['darslar','vazifalar','reyting']})],
  curator:['Kurator',()=>({Academy:['tekshiruv','savollar','oquvchilar','guruhlar']})],
  founder:['Asoschi',()=>({Boshqaruv:['umumiy','jamoa','saytlar','sozlama'],CRM:['lidlar','ishlar','suhbatlar','qongiroqlar','nazorat','tolovlar','hisobot',...co()],Academy:['oquvchilar','guruhlar','kurslar','tekshiruv','savollar']})]};

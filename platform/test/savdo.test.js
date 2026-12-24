@@ -8,11 +8,11 @@ let mid = 100;
 const tg = async (id, m) => (await t.as()).post('/hooks/telegram', { message: { message_id: ++mid, chat: { id, type: 'private' }, from: { id, first_name: 'Mijoz' + id }, ...m } }, { 'x-telegram-bot-api-secret-token': (await conf('tg')).hook });
 const lead = async q => (await f.get('/api/leads?q=' + encodeURIComponent(q))).d;
 
-test('rahbar: hamma lid, narx, toʻlov va hisobot; sozlama va oʻchirish yopiq', async () => {
+test('rahbar: hamma lid, narx va hisobot; toʻlovlar, sozlama va oʻchirish yopiq', async () => {
   const id = (await se.post('/api/leads', { name: 'Sotuvchi lidi', phone: '905550101', course_id: c.c })).d.id, uid = (await hd.get('/api/me')).d.user.id;
   assert.equal((await hd.get('/api/leads/' + id)).s, 200); assert.equal((await hd.patch('/api/leads/' + id, { price: 2000000, owner_id: uid })).s, 200); assert.equal((await se.get('/api/leads/' + id)).s, 404, 'lid sotuvchidan oʻtdi');
-  for (const u of ['debts', 'payments', 'report', 'broadcasts', 'tasks', 'chats', 'calls']) assert.equal((await hd.get('/api/' + u)).s, 200, u);
-  for (const u of ['settings', 'team', 'integrations', 'audit', 'export/lidlar', 'students', 'courses', 'overview', 'bots', 'doc-templates', 'backups']) assert.equal((await hd.get('/api/' + u)).s, 403, u);
+  for (const u of ['report', 'broadcasts', 'tasks', 'chats', 'calls']) assert.equal((await hd.get('/api/' + u)).s, 200, u);
+  for (const u of ['debts', 'payments', 'settings', 'team', 'integrations', 'audit', 'export/lidlar', 'students', 'courses', 'overview', 'bots', 'doc-templates', 'backups']) assert.equal((await hd.get('/api/' + u)).s, 403, u);
   assert.equal((await hd.del('/api/leads/' + id)).s, 403); assert.equal((await hd.post('/api/team', { name: 'X', phone: '901112233', role: 'founder' })).s, 403);
   const p = (await hd.post(`/api/leads/${id}/payment`, { amount: 500000 })).d; assert.ok(p.payment_id); assert.equal((await hd.post(`/api/payments/${p.payment_id}/refund`)).s, 403);
   assert.equal((await se.get('/api/debts')).s, 403); assert.equal((await se.patch('/api/leads/' + id, { price: 1000 })).s, 404);

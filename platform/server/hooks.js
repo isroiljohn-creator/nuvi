@@ -8,7 +8,7 @@ import { config, relay, telegram, telegramFile, http, markOk, markBad } from './
 import * as files from './files.js';
 import { home } from './products.js';
 import fsp from 'node:fs/promises';
-import { inbound, setPhone, settle, refund, advance, createLead } from './core.js';
+import { inbound, setPhone, settle, refund, advance, createLead, wake } from './core.js';
 import { sendMail } from './mail.js';
 import { notify, push } from './bus.js';
 import { sendCode, issueCode } from './auth.js';
@@ -196,7 +196,7 @@ hooks.post('/hooks/pbx/:key', express.urlencoded({ extended: false }), express.j
     let l = await one('select id from leads where phone=$1', [ph]);
     const secs = Number(b.dialog_duration) || 0, missed = inb && (ev === 'call_missed' || !secs);
     if (!l && !inb) return;
-    if (!l) l = await createLead(null, { name: '+' + ph, phone: ph, source: 'tel' });
+    if (!l) l = await createLead(null, { name: '+' + ph, phone: ph, source: 'tel' }); else if (inb) await wake(l.id);
     await q(`insert into calls(lead_id,dir,missed,seconds,record_url,provider_id,user_id) values($1,$2,$3,$4,$5,$6,(select id from users where ext=$7 and active and role<>'student' order by id limit 1)) on conflict(provider_id) do update set seconds=excluded.seconds, missed=excluded.missed, record_url=coalesce(excluded.record_url,calls.record_url)`,
       [l.id, inb ? 'in' : 'out', missed, secs, /^https:\/\//.test(b.download_url || '') ? b.download_url : null, b.uuid || null, String((inb ? b.callee : b.caller) || '')]);
     if (missed) { const w = await one('update leads set waiting_since=coalesce(waiting_since,now()) where id=$1 returning owner_id,name', [l.id]); await notify(w.owner_id, { kind: 'call', title: `Javobsiz qoʻngʻiroq: ${w.name}`, link: 'lead-' + l.id }); }

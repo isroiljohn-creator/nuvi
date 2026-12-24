@@ -36,7 +36,7 @@ test('kunlik hisobot: ertalab sotuvchiga, kechqurun rahbarga, bir martadan', asy
   await t.q('delete from notifications'); const id = await lead('Karim', ids.Nigora, null); await f.patch('/api/leads/' + id, { phone: '905550011', course_id: c.c }); assert.equal((await f.post(`/api/leads/${id}/payment`, { amount: 3000000 })).s, 200); await t.q('delete from notifications');
   await rop.dailyReports(at(8, 59)); assert.equal((await notes(ids.Nigora)).length, 0);
   await rop.dailyReports(at(9, 1)); await rop.dailyReports(at(9, 2)); const a = await notes(ids.Nigora); assert.equal(a.length, 1); assert.match(a[0].body, /Javob kutyapti, 2 kishi: .*Eski/); assert.equal((await notes(ids.Rustam)).length, 0);
-  await rop.dailyReports(at(20, 1)); await rop.dailyReports(at(20, 2)); const b = await notes(ids['Asoschi Bir']), p = await notes(ids.Rustam); assert.equal(b.length, 1); assert.match(b[0].body, /tushum: 3 000 000 soʻm/); assert.match(b[0].body, /Nigora: \d+ qoʻngʻiroq, 1 sotuv/); assert.match(b[0].body, /Javobsiz 3 ta lid/); assert.equal(p.length, 1); assert.equal(p[0].body, b[0].body);
+  await rop.dailyReports(at(20, 1)); await rop.dailyReports(at(20, 2)); const b = await notes(ids['Asoschi Bir']), p = await notes(ids.Rustam); assert.equal(b.length, 1); assert.match(b[0].body, /tushum: 3 000 000 soʻm/); assert.match(b[0].body, /Nigora: \d+ qoʻngʻiroq, 1 sotuv/); assert.match(b[0].body, /Javobsiz 3 ta lid/); assert.equal(p.length, 1); assert.doesNotMatch(p[0].body, /soʻm/);
 });
 test('koʻrsatkich: birinchi javob, konversiya, chek, koʻp yoʻqotadigan bosqich', async () => {
   const day = 5, st = await t.q(`select id,name,kind from stages order by position,id`), open = st.filter(s => s.kind === 'open'), lost = st.find(s => s.kind === 'lost');
@@ -66,12 +66,13 @@ test('qoʻngʻiroq bahosi: matn saqlanadi, ball bandlardan, toʻqilgan iqtibos o
   for (let i = 0; i < 3; i++) await rop.coach(at(10)); const d = (await s2.get('/api/rop/' + ids.Sardor)).d; assert.equal(d.coach.length, 1); assert.deepEqual(d.coach[0].data.mistakes.map(m => m.title), ['Ehtiyoj soʻralmadi']);
   assert.equal((await t.q('select 1 from coach')).length, 2, 'har sotuvchiga bir marta'); assert.ok((await notes(ids.Sardor)).some(n => n.title === 'Haftalik tahlilingiz')); assert.equal((await s1.get('/api/rop/' + ids.Sardor)).s, 404);
 });
-test('ROP roli: hamma lid va jamoa koʻrsatkichi, toʻlov va hisobot bor, sozlama yoʻq', async () => {
+test('ROP roli: hamma lid va jamoa koʻrsatkichi bor, pul va sozlama yoʻq', async () => {
   await f.post('/api/plans', { [ids.Nigora]: 5000000 }); await f.patch('/api/settings/plan', { month: 10000000 });
   const all = (await r.get('/api/leads')).d; assert.ok(all.some(l => l.owner === 'Nigora') && all.some(l => l.owner === 'Sardor')); const id = all.find(l => l.name === 'Eski').id;
   assert.equal((await r.patch('/api/leads/' + id, { owner_id: ids.Sardor })).s, 200); assert.equal((await s1.patch('/api/leads/' + (await s1.get('/api/leads')).d[0].id, { owner_id: ids.Sardor })).s, 403); assert.equal((await s1.patch('/api/leads/' + (await s1.get('/api/leads')).d[0].id, { price: 5000 })).s, 403);
-  for (const p of ['/settings', '/team', '/overview', '/integrations', '/audit', '/backups', '/export/lidlar', '/doc-templates', '/courses', '/students']) assert.equal((await r.get('/api' + p)).s, 403, p);
+  for (const p of ['/settings', '/payments', '/debts', '/team', '/overview', '/integrations', '/audit', '/backups', '/export/lidlar', '/doc-templates', '/courses', '/students']) assert.equal((await r.get('/api' + p)).s, 403, p);
+  for (const x of [r, s1]) assert.equal((await x.put('/api/pipelines/1/archive', { on: true })).s, 403);
   assert.equal((await r.post('/api/team', { name: 'X', phone: '900000099', role: 'founder' })).s, 403); assert.equal((await r.del('/api/leads/' + id)).s, 403);
-  const o = (await r.get('/api/rop')).d, rep = (await r.get('/api/report')).d; assert.equal(o.sellers.length, 2); assert.equal(o.forecast.done, 30); assert.equal(rep.revenue, 3000000); assert.equal((await r.get('/api/payments')).s, 200);
-  assert.equal((await s1.get('/api/rop')).s, 403); assert.ok(!('plan' in (await s1.get('/api/me')).d.schema.sellers[0]));
+  const o = (await r.get('/api/rop')).d, rep = (await r.get('/api/report')).d; assert.equal(o.sellers.length, 2); assert.equal(o.forecast.done, 30); assert.doesNotMatch(JSON.stringify([o.sellers, rep, (await r.get('/api/rop/' + ids.Nigora)).d]), /revenue|avg|"plan":"?\d|bars/); assert.equal(rep.sellers.find(s => s.name === 'Nigora').pct, 60); assert.ok('revenue' in (await f.get('/api/rop')).d.sellers[0]);
+  assert.equal((await s1.get('/api/rop')).s, 403); assert.ok(!('plan' in (await r.get('/api/me')).d.schema.sellers[0]));
 });

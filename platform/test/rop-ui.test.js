@@ -19,10 +19,10 @@ test('rahbar: nazorat, sotuvchi sahifasi, qoʻngʻiroq matni, qoidalar', { skip 
   await p.nav('sozlama/nazorat'); await p.fill('#rp-warn', '15'); await p.click('main form .btn.p'); await p.toast('Saqlandi'); await p.reload(); await p.waitForSelector('#rp-warn'); assert.equal(await p.inputValue('#rp-warn'), '15');
   await p.fill('#rp-boss', '5'); await p.click('main form .btn.p'); await p.waitForTimeout(400); await p.reload(); await p.waitForSelector('#rp-boss'); assert.equal(await p.inputValue('#rp-boss'), '30'); await p.context().close();
 });
-test('sotuv rahbari: hamma lid va hisobotni koʻradi, sozlama yoʻq', { skip }, async () => {
+test('sotuv rahbari: hamma lidni koʻradi, pul va sozlama yoʻq', { skip }, async () => {
   const p = await open('900000005'); const nav = await p.locator('#nav a').evaluateAll(a => a.map(x => x.getAttribute('href')));
-  assert.ok(nav.includes('#nazorat') && nav.includes('#hisobot')); assert.ok(!nav.some(x => ['#sozlama', '#jamoa', '#umumiy'].includes(x)));
-  await p.nav('hisobot'); await p.locator('main', { hasText: 'Tushum' }).waitFor();
+  assert.ok(nav.includes('#nazorat') && nav.includes('#hisobot')); assert.ok(!nav.some(x => ['#tolovlar', '#sozlama', '#jamoa', '#umumiy'].includes(x)));
+  await p.nav('hisobot'); assert.equal(await p.locator('main', { hasText: 'Tushum' }).count(), 0);
   await p.nav('nazorat'); assert.equal(await p.locator('main', { hasText: 'Qoidalar' }).count(), 0);
   await p.nav('lidlar'); await p.locator('.card', { hasText: 'Vali' }).click(); await p.waitForSelector('#drawer[open] .msgs'); await p.locator('#drawer .more summary').first().click(); await p.locator('#drawer', { hasText: 'Sotuvchi' }).waitFor(); await p.context().close();
 });

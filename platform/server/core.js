@@ -83,7 +83,7 @@ export async function createLead(actor, { name, phone: p, email = null, course_i
       if (old) return { id: old.id, old: true };
     }
     const owner = owner_id ?? (actor?.role === 'seller' ? actor.id : await nextSeller());
-    const stage = need(await one(`select s.id from stages s join pipelines p on p.id=s.pipeline_id where s.kind='open' and ($1::int is null or p.id=$1) order by p.position,p.id,s.position,s.id limit 1`, [pipeline_id ?? null]), 'Voronka topilmadi');
+    const stage = need(await one(`select s.id from stages s join pipelines p on p.id=s.pipeline_id where s.kind='open' and ($1::int is null and not p.archived or p.id=$1) order by p.position,p.id,s.position,s.id limit 1`, [pipeline_id ?? null]), 'Voronka topilmadi');
     const r = await one('insert into leads(name,phone,email,course_id,source,owner_id,stage_id,waiting_since) values($1,$2,$3,$4,$5,$6,$7,now()) returning id',
       [str(name, 120) || 'Nomsiz', ph, email && str(email, 200).toLowerCase(), course_id, source, owner, stage.id]);
     await q('insert into stage_log(lead_id,stage_id) values($1,$2)', [r.id, stage.id]);
@@ -91,6 +91,14 @@ export async function createLead(actor, { name, phone: p, email = null, course_i
     if (actor) await audit(actor, 'lid_yaratish', str(name, 120));
     return r;
   });
+}
+/** Eski mijoz oʻzi murojaat qildi: arxivdagi karta asosiy voronkaga qaytadi, sotuvchisi yoʻq boʻlsa beriladi. */
+export async function wake(id) {
+  if (await one('select 1 from leads l join stages s on s.id=l.stage_id join pipelines p on p.id=s.pipeline_id where l.id=$1 and p.archived', [id])) {
+    const s = await one(`select s.id from stages s join pipelines p on p.id=s.pipeline_id where s.kind='open' and not p.archived order by p.position,p.id,s.position,s.id limit 1`);
+    await q('update leads set lost_reason=null where id=$1', [id]); await moveStage(id, s.id); await sys(id, 'Mijoz qayta murojaat qildi, karta arxivdan chiqdi');
+  }
+  if (await one('select 1 from leads where id=$1 and owner_id is null', [id])) { const s = await nextSeller(); if (s) await q('update leads set owner_id=$2 where id=$1', [id, s]); }
 }
 export async function updateLead(actor, id, patch) {
   return tx(async () => {
@@ -251,6 +259,7 @@ export async function inbound({ channel, source = channel, external_id, name, ph
       id = r.id; fresh = !r.old;
       if (external_id) await q('insert into lead_channels values($1,$2,$3)', [channel, external_id, id]);
     }
+    if (!fresh) await wake(id);
     const held = ['tg', 'ig'].includes(channel) && await holds(id, fresh, str(body));
     const m = await one(`insert into messages(lead_id,channel,dir,body,external_id) values($1,$2,'in',$3,$4) returning id`, [id, channel, str(body) || '…', message_id]);
     await q(held ? 'update leads set waiting_since=null where id=$1 and $2' : 'update leads set waiting_since=coalesce(waiting_since,now()) where id=$1', held ? [id, fresh] : [id]);
@@ -329,7 +338,7 @@ export async function settle(enrollment_id, { amount, method, provider_id = null
       }
       await sys(e.lead_id, `${som(amount)} toʻlandi`);
       await emit('paid', e.lead_id);
-      if (provider_id) await notify([(await one('select owner_id from leads where id=$1', [e.lead_id])).owner_id, ...await staff('head', 'founder')], { kind: 'pay', title: `${e.name} ${som(amount)} toʻladi`, body: `${method}, ${e.course}`, link: 'lead-' + e.lead_id, key: 'pay' + p.id });
+      if (provider_id) await notify([(await one('select owner_id from leads where id=$1', [e.lead_id])).owner_id, ...await staff('founder')], { kind: 'pay', title: `${e.name} ${som(amount)} toʻladi`, body: `${method}, ${e.course}`, link: 'lead-' + e.lead_id, key: 'pay' + p.id });
     }
     return { payment_id: p.id, access: await enrollmentAccess(enrollment_id) };
   });
@@ -389,7 +398,7 @@ export async function report({ from, to, pipeline_id = null } = {}) {
     from users u left join (select coalesce(c.user_id,l.owner_id) id, count(*)::int n from calls c join leads l on l.id=c.lead_id where c.created_at>=$1 and c.created_at<$2 group by 1) k on k.id=u.id where u.role='seller' and u.active order by revenue desc, u.name`, [a, b])).map(s => ({ ...s, revenue: Number(s.revenue) }));
   const lost = await q(`select coalesce(lost_reason,'Boshqa') name, count(*)::int n from leads l join stages s on s.id=l.stage_id where s.kind='lost' and l.created_at>=$1 and l.created_at<$2 group by 1 order by 2 desc`, [a, b]);
   // Voronka: shu davrda kelgan lidlardan nechtasi har bosqichga yetgan
-  const pipe = pipeline_id || (await one('select id from pipelines order by position,id limit 1')).id;
+  const pipe = pipeline_id || (await one('select id from pipelines where not archived order by position,id limit 1')).id;
   const funnel = await q(`select s.id,s.name,count(r.id)::int n from stages s left join (select l.id, greatest(case when c.kind<>'lost' and c.pipeline_id=$3 then c.position else 0 end, coalesce((select max(x.position) from stage_log g join stages x on x.id=g.stage_id where g.lead_id=l.id and x.pipeline_id=$3 and x.kind<>'lost'),0)) pos
       from leads l join stages c on c.id=l.stage_id where c.pipeline_id=$3 and l.created_at>=$1 and l.created_at<$2) r on r.pos>=s.position where s.pipeline_id=$3 and s.kind<>'lost' group by s.id order by s.position,s.id`, [a, b, pipe]);
   const week = Math.floor((new Date(Date.now() + 18e6).getUTCDate() - 1) / 7);
@@ -410,7 +419,7 @@ export async function overview() {
 /* ---------- CRM tuzilmasi: voronka, maydon, teg, kompaniya ---------- */
 export async function schema() {
   return {
-    pipelines: await q(`select p.id,p.name,(select json_agg(json_build_object('id',s.id,'name',s.name,'kind',s.kind) order by s.position,s.id) from stages s where s.pipeline_id=p.id) stages from pipelines p order by p.position,p.id`),
+    pipelines: await q(`select p.id,p.name,p.archived,(select json_agg(json_build_object('id',s.id,'name',s.name,'kind',s.kind) order by s.position,s.id) from stages s where s.pipeline_id=p.id) stages from pipelines p order by p.position,p.id`),
     fields: await q('select id,name,type,options,from_stage from fields order by position,id'),
     templates: await q('select id,title,body from templates order by title,id'),
     docs: await q('select id,title from doc_templates order by id'),
@@ -449,8 +458,14 @@ export async function savePipeline(actor, { id, name, stages }) {
     return p.id;
   });
 }
+const lastPipe = async id => !await one('select 1 from pipelines where not archived and id<>$1 limit 1', [id]);
+/** Arxivdagi voronka doska va tanlovlarda chiqmaydi. Kartalari qidiruvda topiladi. */
+export async function archivePipeline(actor, id, on) {
+  if (on && await lastPipe(id)) throw new Err('Oxirgi voronkani arxivlab boʻlmaydi');
+  const p = need(await one('update pipelines set archived=$2 where id=$1 returning name', [id, !!on]), 'Voronka topilmadi', 404); await audit(actor, on ? 'voronka_arxiv' : 'voronka_qaytarish', p.name);
+}
 export async function deletePipeline(actor, id) {
-  if ((await one('select count(*)::int n from pipelines')).n < 2) throw new Err('Oxirgi voronkani oʻchirib boʻlmaydi');
+  if (await lastPipe(id)) throw new Err('Oxirgi voronkani oʻchirib boʻlmaydi');
   if (await one('select 1 from leads l join stages s on s.id=l.stage_id where s.pipeline_id=$1 limit 1', [id])) throw new Err('Avval lidlarni boshqa voronkaga oʻtkazing');
   const p = await one('delete from pipelines where id=$1 returning name', [id]); await audit(actor, 'voronka_ochirish', p?.name || '');
 }

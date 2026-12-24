@@ -66,7 +66,7 @@ api.post('/logout', h(async (req, res) => { if (req.cookies[COOKIE]) await q('de
 api.get('/me', h(async req => {
   const at = { product: productOf(req), urls: urls() }, u = await sessionUser(req); if (!u) return { user: null, ...at };
   const c = { ...at };
-  if (['seller', 'head', 'founder'].includes(u.role)) { c.bugun = (await core.today(u)).length; c.schema = await core.schema(); if (u.role === 'seller') for (const s of c.schema.sellers) delete s.plan; c.ishlar = await work.dueCount(u); c.views = await work.views(u); c.companies = (await one('select count(*)::int n from companies')).n; c.ai = await ai.aiOn(); }
+  if (['seller', 'head', 'founder'].includes(u.role)) { c.bugun = (await core.today(u)).length; c.schema = await core.schema(); if (u.role !== 'founder') for (const s of c.schema.sellers) delete s.plan; c.ishlar = await work.dueCount(u); c.views = await work.views(u); c.companies = (await one('select count(*)::int n from companies')).n; c.ai = await ai.aiOn(); }
   if (['curator', 'founder'].includes(u.role)) { c.tekshiruv = (await learn.reviews()).length; c.savollar = (await learn.questions()).length; }
   if (u.role === 'student') c.vazifalar = (await learn.homework(u)).filter(x => !x.status || x.status === 'fix').length;
   c.unread = (await one('select count(*)::int n from notifications where user_id=$1 and read_at is null', [u.id])).n;
@@ -143,17 +143,17 @@ api.get('/broadcasts', lead, h(() => work.broadcasts()));
 api.post('/broadcasts', lead, h(req => work.broadcast(req.user, req.body)));
 api.post('/broadcasts/:id/stop', lead, h(req => work.stopBroadcast(req.user, id(req))));
 api.post('/plans', boss, h(req => core.savePlans(req.user, req.body)));
-api.get('/debts', lead, h(() => core.debts()));
-api.get('/payments', lead, h(() => core.payments()));
+api.get('/debts', boss, h(() => core.debts()));
+api.get('/payments', boss, h(() => core.payments()));
 api.post('/payments/:id/refund', boss, h(req => core.refundManual(req.user, id(req))));
-api.put('/enrollments/:id/due', lead, h(req => core.setDue(req.user, id(req), req.body.date)));
+api.put('/enrollments/:id/due', boss, h(req => core.setDue(req.user, id(req), req.body.date)));
 api.get('/export/:kind', boss, async (req, res) => { const c = await core.exportCsv(req.user, req.params.kind); res.set({ 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="nuvi-${req.params.kind}.csv"` }).send(c); });
 api.get('/backups', boss, h(async () => ({ list: await backup.list(), s3: (await list()).find(s => s.key === 's3') })));
 api.post('/backups', boss, h(async req => { const name = await backup.run(); await core.audit(req.user, 'zaxira', name); return { name }; }));
 api.get('/backups/:name', boss, async (req, res) => { const f = backup.filePath(req.params.name); await core.audit(req.user, 'zaxira_olish', req.params.name); res.download(f); });
 api.get('/audit', boss, h(() => q('select a.id,a.via,a.action,a.detail,a.created_at,u.name from audit a left join users u on u.id=a.user_id order by a.id desc limit 200')));
-api.get('/report', lead, h(req => core.report({ from: str(req.query.from, 10), to: str(req.query.to, 10), pipeline_id: num(req.query.pipeline) })));
-api.get('/rop', lead, h(req => rop.overview()));
+api.get('/report', lead, h(async req => { const r = await core.report({ from: str(req.query.from, 10), to: str(req.query.to, 10), pipeline_id: num(req.query.pipeline) }); return req.user.role === 'founder' ? r : rop.noMoney(r); }));
+api.get('/rop', lead, h(req => rop.overview(req.user)));
 api.get('/rop/:id', crm, h(req => rop.seller(req.user, id(req))));
 api.get('/calls/:id/text', crm, h(req => rop.transcript(req.user, id(req))));
 
@@ -239,6 +239,7 @@ api.delete('/keys/:id', boss, h(req => q('delete from api_keys where id=$1', [id
 api.post('/webhooks', boss, h(req => ev.addWebhook(str(req.body.url, 500))));
 api.delete('/webhooks/:id', boss, h(req => q('delete from webhooks where id=$1', [id(req)]).then(() => null)));
 api.post('/pipelines', boss, h(async req => ({ id: await core.savePipeline(req.user, req.body) })));
+api.put('/pipelines/:id/archive', boss, h(req => core.archivePipeline(req.user, id(req), req.body.on === true)));
 api.delete('/pipelines/:id', boss, h(req => core.deletePipeline(req.user, id(req))));
 api.post('/fields', boss, h(req => core.saveField(req.user, req.body)));
 api.delete('/fields/:id', boss, h(req => core.deleteField(req.user, id(req))));

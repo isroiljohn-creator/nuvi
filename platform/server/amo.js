@@ -32,7 +32,10 @@ async function* pages(c, path, key) {
 /* ---------- Tokensiz ulash: amoCRM integratsiyani oʻzi ochadi, kalitini serverga yuboradi ---------- */
 const PEND = 30 * 6e4, root = () => process.env.AMO_API || 'https://www.amocrm.ru', back = () => base() + '/hooks/amo/ok';
 const put = c => q('insert into integrations(key,config) values($1,$2) on conflict(key) do update set config=$2, updated_at=now(), last_error=null, error_at=null', ['amo', seal(c)]);
+/** Baza bir marta alohida koʻchirilgan (har bitim alohida karta). Bu yoʻl uni takrorlab yubormasin. */
+const once = async () => { if (await load('amo_import')) throw new Err('amoCRM bazasi allaqachon koʻchirilgan'); };
 export async function authUrl(actor) {
+  await once();
   if (!base().startsWith('https') && !process.env.AMO_API) throw new Err('Bu usul faqat https manzilda ishlaydi');
   const state = rnd(24); await save('amo_auth', { state, at: Date.now(), user: actor.id });
   const p = new URLSearchParams({ state, name: 'nuvi CRM', description: 'Lid va mijozlarni nuvi CRM’ga koʻchirish', redirect_uri: back(), secrets_uri: base() + '/hooks/amo/secrets' }); p.append('scopes[]', 'crm');
@@ -69,6 +72,7 @@ const save = (k, v) => q('insert into settings values($1,$2) on conflict(key) do
 export async function state() { const c = await config('amo'), j = await load('amo_job'); if (j?.status === 'run' && Date.now() - j.beat > 120000) j.status = 'stuck'; return { on: !!c, domain: c?.domain, name: c?.name, job: j, cards: (await one(`select count(*)::int n from leads where source='amo'`)).n }; }
 let busy = false;
 export async function start(actor) {
+  await once();
   let c = need(await config('amo'), 'Avval amoCRM’ni ulang'); if (busy || (await state()).job?.status === 'run') throw new Err('Koʻchirish ketyapti');
   c = await renew(c);
   busy = true; const j = { status: 'run', step: 'Zaxira nusxa olinyapti', beat: Date.now(), at: Date.now(), n: {} }; await save('amo_job', j);

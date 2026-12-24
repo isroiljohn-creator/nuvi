@@ -80,3 +80,12 @@ test('katta voronka: har ustundan qismi keladi, soni toʻliq, eksport kesilmaydi
   assert.equal((await f.get('/api/export/lidlar')).d.split('Koʻp ').length - 1, 1250);
   await t.q(`delete from leads where name like 'Koʻp %'`);
 });
+test('voronka arxivi: tanlovdan chiqadi, kartasi topiladi, mijoz yozsa asosiy voronkaga qaytadi', async () => {
+  const id = (await f.post('/api/pipelines', { name: 'Eski kurs', stages: [{ name: 'Bir' }] })).d.id, arch = (i, on) => f.put(`/api/pipelines/${i}/archive`, { on });
+  const l = (await f.post('/api/leads', { name: 'Arxiv Odam', phone: '905559911', pipeline_id: id })).d; await t.q('update leads set owner_id=null,waiting_since=null where id=$1', [l.id]);
+  assert.equal((await arch(id, true)).s, 200); const P = (await f.get('/api/me')).d.schema.pipelines; assert.equal(P.find(p => p.id === id).archived, true);
+  for (const p of P.filter(p => !p.archived).slice(1)) await arch(p.id, true); assert.equal((await arch(P[0].id, true)).s, 400); for (const p of P.filter(p => !p.archived).slice(1)) await arch(p.id, false);
+  assert.equal((await f.get('/api/leads?q=Arxiv')).d.length, 1);
+  const { inbound } = await import('../server/core.js'); const r = await inbound({ channel: 'web', name: 'Arxiv Odam', phone: '998905559911', body: 'Yana qiziqaman' }); assert.equal(r.id, l.id);
+  const x = (await f.get('/api/leads/' + l.id)).d.lead; assert.equal(x.pipeline_id, P[0].id); assert.ok(x.owner_id && x.waiting_since);
+});

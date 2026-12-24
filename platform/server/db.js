@@ -166,7 +166,7 @@ update leads set owner_at=created_at;
 create function lead_owner_at() returns trigger language plpgsql as $f$ begin new.owner_at=now(); return new; end $f$;
 create trigger lead_owner_at before update of owner_id on leads for each row when (old.owner_id is distinct from new.owner_id) execute function lead_owner_at();
 create table coach(user_id int not null references users on delete cascade, week date not null, data jsonb, tries int not null default 0, at timestamptz not null default now(), primary key(user_id,week));
-`];
+`,`alter table pipelines add archived boolean not null default false;`];
 
 export async function migrate() {
   await tx(async () => {

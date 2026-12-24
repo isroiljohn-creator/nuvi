@@ -344,3 +344,5 @@ kbd{font:500 12px/16px Inter;margin-left:auto;border:1px solid var(--line);borde
 .pro .inbox{margin:-24px;grid-template-columns:300px minmax(0,1fr);background:var(--sf)}.pro .inbox>div:first-child{padding:16px 8px}.pro .inbox h1{padding:0 8px 8px}.pro .thr>header{padding:12px 16px}.pro .quote{padding:12px 16px}}
 @media(max-width:900px){.pro #side{background:var(--sf);border-bottom:1px solid var(--line)}.pro #nav{background:var(--sf);overflow-x:auto;scrollbar-width:none}.pro #nav a{flex:1 0 60px}.pro .stg button{background:var(--sf);min-height:44px}.pro .stg button[aria-pressed=true]{background:var(--btn);color:var(--onbtn)}}
 @media(max-width:760px){.pro .col{padding:0}.pro .ln{min-height:56px}}
+/* kartadagi boʻsh maydonlar: ichki roʻyxat toʻliq enida, belgisi oʻz holatini koʻrsatadi */
+.more .more{grid-column:1/-1;border:0;padding:0}.more[open] .more:not([open]) summary svg{transform:none}
