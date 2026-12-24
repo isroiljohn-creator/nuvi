@@ -155,6 +155,10 @@ create unique index bot_runs_on on bot_runs(lead_id) where status='on'; create i
 create table doc_templates(id serial primary key, title text not null, body text not null);
 create table docs(id serial primary key, lead_id int not null references leads on delete cascade, template_id int references doc_templates on delete set null, year int not null, n int not null, title text not null, body text not null, data jsonb not null, token text not null unique, created_by int references users on delete set null, created_at timestamptz not null default now(), unique(year,n));
 create index docs_lead on docs(lead_id);
+`,`
+alter table tasks add ext text unique;
+create index calls_at on calls(created_at);
+create index leads_wait on leads(waiting_since) where waiting_since is not null; create index leads_next on leads(next_at) where next_at is not null;
 `];
 
 export async function migrate() {

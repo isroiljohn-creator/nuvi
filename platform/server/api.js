@@ -14,6 +14,7 @@ import * as exam from './exam.js';
 import * as work from './work.js';
 import * as bots from './bots.js';
 import * as docs from './docs.js';
+import * as amo from './amo.js';
 import * as ev from './events.js';
 import * as mcp from './mcp.js';
 import { list, config, connectService, disconnectService, pbxCall, base } from './integrations.js';
@@ -91,7 +92,7 @@ api.get('/search', any, h(req => core.searchAll(req.user, str(req.query.q, 100))
 /* ---------- CRM ---------- */
 const crm = role('seller', 'head', 'founder'), lead = role('head', 'founder'), boss = role('founder'), cur = role('curator', 'founder'), stu = role('student');
 api.get('/today', crm, h(req => core.today(req.user)));
-api.get('/leads', crm, h(req => core.listLeads(req.user, { search: str(req.query.q, 100), owner: num(req.query.owner), pipeline_id: num(req.query.pipeline), tag: str(req.query.tag, 40) || null, company_id: num(req.query.company), source: str(req.query.source, 20) || null, state: str(req.query.state, 10) || null })));
+api.get('/leads', crm, h(req => core.listLeads(req.user, { search: str(req.query.q, 100), owner: num(req.query.owner), pipeline_id: num(req.query.pipeline), tag: str(req.query.tag, 40) || null, company_id: num(req.query.company), source: str(req.query.source, 20) || null, state: str(req.query.state, 10) || null, per: 100 })));
 api.post('/leads', crm, h(req => core.createLead(req.user, { name: need(str(req.body.name), 'Ismni yozing'), phone: req.body.phone, course_id: req.body.course_id, pipeline_id: req.body.pipeline_id })));
 api.post('/leads/bulk', crm, h(req => core.bulk(req.user, req.body)));
 api.post('/leads/import', boss, h(req => core.importLeads(req.user, req.body)));
@@ -126,6 +127,9 @@ api.delete('/docs/:id', lead, h(req => docs.deleteDoc(req.user, id(req))));
 api.get('/doc-templates', boss, h(async () => ({ list: await docs.templates(), marks: await docs.marks(), org: await core.setting('org'), labels: docs.ORG })));
 api.post('/doc-templates', boss, h(req => docs.saveTemplate(req.user, req.body)));
 api.delete('/doc-templates/:id', boss, h(req => docs.deleteTemplate(id(req)).then(() => null)));
+api.get('/amo', boss, h(() => amo.state()));
+api.post('/amo', boss, h(req => amo.start(req.user)));
+api.delete('/amo', boss, h(req => amo.undo(req.user)));
 api.get('/bots', boss, h(async () => ({ list: await bots.listBots(), on: (await list()).some(s => ['tg', 'ig'].includes(s.key) && s.on) })));
 api.post('/bots', boss, h(req => bots.saveBot(req.user, req.body)));
 api.delete('/bots/:id', boss, h(req => bots.deleteBot(id(req)).then(() => null)));

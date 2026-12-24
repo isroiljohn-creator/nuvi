@@ -9,7 +9,7 @@ const mln=n=>n>=1e6?(n/1e6).toFixed(1).replace('.0','').replace('.',',')+' mln':
 const ini=n=>String(n).trim().split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase();
 const av=(n,d)=>`<span class="av ${d||''}" aria-hidden="true">${esc(ini(n))}</span>`;
 const tel=p=>p?p.replace(/^998(\d\d)(\d{3})(\d\d)(\d\d)$/,'+998 $1 $2 $3 $4').replace(/^(\d{11,})$/,'+$1'):'';
-const SRC={ig:['Instagram','ig'],tg:['Telegram','tg'],web:['Sayt','web'],sendly:['Sendly','chat'],tel:['Telefon','phone'],email:['Email','mail'],api:['API','plug'],meta:['Meta reklama','ig'],manual:['Qoʻlda','users']};
+const SRC={ig:['Instagram','ig'],tg:['Telegram','tg'],web:['Sayt','web'],sendly:['Sendly','chat'],amo:['amoCRM','board'],tel:['Telefon','phone'],email:['Email','mail'],api:['API','plug'],meta:['Meta reklama','ig'],manual:['Qoʻlda','users']};
 // Toshkent vaqti
 const TZ={timeZone:'Asia/Tashkent'},ymd=d=>new Date(+new Date(d)+18e6).toISOString().slice(0,10),hm=d=>new Date(d).toLocaleTimeString('ru-RU',{...TZ,hour:'2-digit',minute:'2-digit'});
 const when=d=>{if(!d)return'';const n=dayName(ymd(d));return n==='Bugun'?hm(d):`${n} ${hm(d)}`};

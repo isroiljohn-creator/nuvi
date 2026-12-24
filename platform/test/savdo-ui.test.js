@@ -1,5 +1,5 @@
 // Rahbar, bot tuzuvchi, avtomatik ish va hujjat ekranlari brauzerda. SHOTS=papka berilsa, suratga oladi.
-import test, { before, after } from 'node:test'; import assert from 'node:assert/strict'; import { t, f, c, errs, skip, up, down, open } from './browser.js';
+import test, { before, after } from 'node:test'; import assert from 'node:assert/strict'; import http from 'node:http'; import { t, f, c, errs, skip, up, down, open } from './browser.js';
 const shot = async (p, n) => { if (process.env.SHOTS) { await p.waitForFunction(() => !document.querySelector('body>.gate')).catch(() => {}); await p.waitForTimeout(400); await p.screenshot({ path: `${process.env.SHOTS}/${n}.png`, fullPage: !await p.locator('dialog[open]').count() }); } };
 const fits = async (p, n) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), n + ': ekrandan chiqib ketgan');
 before(() => up('savdoui')); after(async () => { await down(); assert.deepEqual(errs, []); });
@@ -25,4 +25,13 @@ test('hujjat: rekvizit, shablon, kartadan chiqarish va chop etish', { skip }, as
   await f.post('/api/leads', { name: 'Olim Karimov', phone: '904445566', course_id: c.c }); await p.nav('lidlar'); await p.locator('.card', { hasText: 'Olim Karimov' }).click(); await p.click('#drawer [data-a=newdoc]'); const a = p.locator('#modal a[href*=hujjat]'); await a.waitFor(); await shot(p, 'hujjat-karta'); const u = await a.getAttribute('href');
   const d = await p.context().newPage(); await d.route(/fonts\.g/, r => r.abort()); await d.goto(u); await d.locator('article', { hasText: 'Olim Karimov' }).waitFor(); assert.ok(!/\{\w+\}/.test(await d.textContent('article'))); assert.match(await d.textContent('.two'), /nuvi MChJ/); await shot(d, 'hujjat'); await d.setViewportSize({ width: 390, height: 844 }); await fits(d, 'hujjat'); await d.close();
   await p.click('#modal [data-a=deldoc]'); await p.click('#modal .red'); await p.toast('oʻchirildi'); await p.context().close();
+});
+test('amoCRM’dan koʻchirish: ulaydi, koʻchiradi, bekor qiladi', { skip }, async () => {
+  const srv = http.createServer((q, r) => { const p = new URL(q.url, 'http://x').pathname.replace('/api/v4/', ''); if (q.headers.authorization !== 'Bearer ok') return r.writeHead(401).end('{}'); const D = { account: { name: 'nuvi amo' }, 'leads/pipelines': { _embedded: { pipelines: [{ id: 1, name: 'Eski voronka', sort: 1, _embedded: { statuses: [{ id: 11, name: 'Aloqa', sort: 1 }] } }] } }, leads: { _embedded: { leads: [{ id: 1, name: 'Bitim', price: 0, status_id: 11, pipeline_id: 1, created_at: 17e8, updated_at: 17e8, _embedded: { contacts: [{ id: 1 }] } }] } }, contacts: { _embedded: { contacts: [{ id: 1, name: 'Amo Mijoz', custom_fields_values: null }] } } }; D[p] ? r.end(JSON.stringify(D[p])) : r.writeHead(204).end(); });
+  await new Promise(r => srv.listen(0, r)); process.env.AMO_API = 'http://localhost:' + srv.address().port;
+  try {
+    const p = await open('900000001'); await p.nav('sozlama/amo'); await shot(p, 'amo-ulash'); await p.fill('#am-d', 'nuvi.amocrm.ru'); await p.fill('#am-t', 'xato'); await p.click('main form .btn.p'); await p.toast('tokeni'); await p.fill('#am-t', 'ok'); await p.click('main form .btn.p'); await p.locator('main', { hasText: 'Ulangan: nuvi amo' }).waitFor(); await shot(p, 'amo-tayyor');
+    await p.click('[data-a=amogo]'); await p.locator('main h2', { hasText: 'Koʻchirildi' }).waitFor(); await shot(p, 'amo-natija'); assert.equal((await f.get('/api/leads?q=Amo Mijoz')).d.length, 1); await p.click('[data-a=amoundo]'); await p.click('#modal .red'); await p.toast('1 ta karta oʻchirildi'); assert.equal((await f.get('/api/leads?q=Amo Mijoz')).d.length, 0); await p.nav('sozlama/ulanish'); await p.context().close();
+    const m = await open('900000001', true); await m.nav('sozlama/amo'); await fits(m, 'amo telefonda'); await m.context().close();
+  } finally { delete process.env.AMO_API; srv.closeAllConnections(); srv.close(); }
 });

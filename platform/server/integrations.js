@@ -7,6 +7,7 @@ export const SERVICES = {
   tg: { name: 'Telegram bot', fields: [F('token', 'BotFather bergan token. Bot boshqa dasturda ishlamasin')] },
   ig: { name: 'Instagram', fields: [F('token', 'Instagram access token'), F('app_secret', 'Ilova maxfiy kaliti (App secret)')], hook: '/hooks/instagram', verify: true },
   meta: { name: 'Meta reklama formasi', fields: [F('token', 'Sahifa access token'), F('app_secret', 'Ilova maxfiy kaliti (App secret)')], hook: '/hooks/meta', verify: true },
+  amo: { name: 'amoCRM', fields: [F('domain', 'Manzil, masalan kompaniya.amocrm.ru', false), F('token', 'Uzoq muddatli token')] },
   sendly: { name: 'Sendly', fields: [], auto: true, hook: '/hooks/sendly' },
   web: { name: 'Sayt', fields: [], auto: true },
   pbx: { name: 'OnlinePBX', fields: [F('domain', 'Domen, masalan nuvi.onpbx.ru', false), F('api_key', 'API kalit')], hook: '/hooks/pbx' },
@@ -73,6 +74,7 @@ export async function connectService(key, input) {
     c.username = me.result.username; c.hook = token(24);
     if (base().startsWith('https')) await telegram(c.token, 'setWebhook', { url: base() + '/hooks/telegram', secret_token: c.hook, allowed_updates: ['message'] });
   }
+  if (key === 'amo') await (await import('./amo.js')).check(c);
   if (key === 's3') await (await import('./backup.js')).checkS3(c);
   if (key === 'email') await (await import('./mail.js')).check(c);
   await q('insert into integrations(key,config) values($1,$2) on conflict(key) do update set config=$2, updated_at=now(), last_error=null, error_at=null', [key, seal(c)]);
