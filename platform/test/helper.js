@@ -8,7 +8,7 @@ export async function start(name) {
   const sent = [], reply = {}; let mid = 1000;
   const mock = http.createServer(async (req, res) => {
     let b = ''; for await (const c of req) b += c;
-    const j = b.startsWith('{') ? JSON.parse(b) : b; sent.push({ url: req.url, body: j, headers: req.headers });
+    let j = b; if (b.startsWith('{')) try { j = JSON.parse(b); } catch {} sent.push({ url: req.url, body: j, headers: req.headers });
     const k = Object.keys(reply).find(k => req.url.includes(k));
     const r = k ? (typeof reply[k] === 'function' ? reply[k](j) : reply[k]) : { ok: true, result: { username: 'nuvi_bot', message_id: ++mid } };
     if (Buffer.isBuffer(r)) return res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(r);

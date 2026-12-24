@@ -9,6 +9,7 @@ import { hooks } from './hooks.js';
 import { mcpRouter } from './mcp.js';
 import { role } from './auth.js';
 import { stream, certificateView } from './learn.js';
+import { publicDoc } from './docs.js';
 import { tick, deliver, summarize } from './events.js';
 import { coach } from './rop.js';
 import { publicView, sweep } from './files.js';
@@ -34,6 +35,8 @@ export function createApp() {
   app.get('/video/:token', role('student'), stream);
   app.get('/api/certificate/:code', async (req, res) => { const c = await certificateView(req.params.code); c ? res.json(c) : res.status(404).json({ error: 'Bunday sertifikat yoʻq' }); });
   app.get('/sertifikat/:code', (_q, res) => res.sendFile('certificate.html', { root: PUB }));
+  app.get('/api/doc/:token', async (req, res) => { const d = await publicDoc(req.params.token); res.set('cache-control', 'no-store'); d ? res.json(d) : res.status(404).json({ error: 'Bunday hujjat yoʻq' }); });
+  app.get('/hujjat/:token', (_q, res) => res.sendFile('hujjat.html', { root: PUB }));
   app.get('/maxfiylik', (_q, res) => res.sendFile('privacy.html', { root: PUB }));
   app.get('/f/:id', publicView);
   app.use('/api', api);

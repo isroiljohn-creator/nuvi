@@ -17,6 +17,7 @@ const STEP = {
   tag: s => ({ do: 'tag', tag: need(str(s.tag, 40), 'Tegni yozing') }),
   stage: async s => ({ do: 'stage', stage_id: need(await one(`select id from stages where id=$1 and kind<>'won'`, [s.stage_id]), 'Bosqichni tanlang').id }),
   remind: () => ({ do: 'remind' }),
+  task: async s => { const { KINDS } = await import('./work.js'); return { do: 'task', kind: need(Object.hasOwn(KINDS, s.kind) && s.kind, 'Ish turini tanlang'), body: str(s.body, 500), minutes: num(s.minutes, 0, 60 * 24 * 60) }; },
 };
 const num = (v, a, b) => { v = Number(v); if (!Number.isInteger(v) || v < a || v > b) throw new Err('Kutish vaqti notoʻgʻri'); return v; };
 export async function saveAutomation({ id, name, trigger, stage_id = null, steps, stop_on_reply = true, active = true }) {
@@ -45,8 +46,8 @@ export async function tick(now = Date.now()) {
       (a.trigger='late' and exists(select 1 from enrollments e where e.lead_id=l.id and e.due_at<now()-interval '1 day' and e.price>(select coalesce(sum(amount),0) from payments p where p.enrollment_id=e.id and refunded_at is null)))
       or (a.trigger='silent' and l.waiting_since is null and (select dir='out' and created_at<now()-interval '1 day' and created_at>now()-interval '7 days' from messages m where m.lead_id=l.id and dir<>'sys' order by id desc limit 1))) on conflict do nothing`);
   let n = 0; while (n < 100 && await step(now)) n++;
-  const cohort = await import('./cohort.js'), work = await import('./work.js'), rop = await import('./rop.js');
-  for (const f of [flush, reminders, cohort.lessonReminders, work.taskReminders, function control() { return rop.control(now); }, function dailyReports() { return rop.dailyReports(now); }, function broadcasts() { return work.sendBroadcasts(now); }, deliver]) await f().catch(e => console.error(f.name, e.message)); // biri yiqilsa, qolgani ishlaydi
+  const cohort = await import('./cohort.js'), work = await import('./work.js'), bots = await import('./bots.js'), rop = await import('./rop.js');
+  for (const f of [flush, reminders, cohort.lessonReminders, work.taskReminders, bots.botTimeouts, function control() { return rop.control(now); }, function dailyReports() { return rop.dailyReports(now); }, function broadcasts() { return work.sendBroadcasts(now); }, deliver]) await f().catch(e => console.error(f.name, e.message)); // biri yiqilsa, qolgani ishlaydi
   return n;
 }
 async function step(now) {
@@ -69,6 +70,7 @@ async function step(now) {
     if (s.do === 'send') await sendToLead(null, l, s.text.replaceAll('{ism}', l.name.split(' ')[0]));
     if (s.do === 'tag') await q('update leads set tags=array_append(tags,$2) where id=$1 and not $2=any(tags)', [l.id, s.tag]);
     if (s.do === 'stage') await tx(() => core.moveStage(l.id, s.stage_id));
+    if (s.do === 'task') await (await import('./work.js')).autoTask(l, s, now);
     if (s.do === 'remind') await q('update leads set next_at=now() where id=$1', [l.id]);
   } catch (e) { await q(`update runs set status='error', note=$2 where id=$1`, [r.id, e.message]); }
   return true;
@@ -109,7 +111,7 @@ async function reminders() {
 }
 export async function deliver() { await sendTelegram(); await (await import('./push.js')).sendPush(); }
 async function sendTelegram() {
-  const { config, telegram } = await import('./integrations.js'), { linkTo } = await import('./products.js'), c = await config('tg');
+  const { config, telegram } = await import('./integrations.js'), { linkTo } = await import('./products.js'), c = await config('login');
   for (let i = 0; i < 30; i++) {
     const n = await one(`update notifications n set tg_at=now() from users u where u.id=n.user_id and n.id=(select n.id from notifications n join users u on u.id=n.user_id where n.tg_at is null and n.read_at is null and n.created_at>now()-interval '6 hours' and u.telegram_id is not null and u.tg_on and u.active order by n.id limit 1 for update of n skip locked) returning n.*, u.telegram_id`);
     if (!n || !c) return;

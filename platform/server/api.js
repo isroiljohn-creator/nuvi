@@ -13,9 +13,12 @@ import * as cohort from './cohort.js';
 import * as exam from './exam.js';
 import * as work from './work.js';
 import * as rop from './rop.js';
+import * as bots from './bots.js';
+import * as docs from './docs.js';
+import * as amo from './amo.js';
 import * as ev from './events.js';
 import * as mcp from './mcp.js';
-import { list, connectService, disconnectService, pbxCall, base } from './integrations.js';
+import { list, config, connectService, disconnectService, pbxCall, base } from './integrations.js';
 import { sendToLead, payLink, orderStatus } from './hooks.js';
 import * as ai from './ai.js';
 import { listen } from './bus.js';
@@ -63,7 +66,7 @@ api.post('/logout', h(async (req, res) => { if (req.cookies[COOKIE]) await q('de
 api.get('/me', h(async req => {
   const at = { product: productOf(req), urls: urls() }, u = await sessionUser(req); if (!u) return { user: null, ...at };
   const c = { ...at };
-  if (['seller', 'rop', 'founder'].includes(u.role)) { c.bugun = (await core.today(u)).length; c.schema = await core.schema(); if (u.role !== 'founder') for (const s of c.schema.sellers) delete s.plan; c.ishlar = await work.dueCount(u); c.views = await work.views(u); c.companies = (await one('select count(*)::int n from companies')).n; c.ai = await ai.aiOn(); }
+  if (['seller', 'head', 'founder'].includes(u.role)) { c.bugun = (await core.today(u)).length; c.schema = await core.schema(); if (u.role === 'seller') for (const s of c.schema.sellers) delete s.plan; c.ishlar = await work.dueCount(u); c.views = await work.views(u); c.companies = (await one('select count(*)::int n from companies')).n; c.ai = await ai.aiOn(); }
   if (['curator', 'founder'].includes(u.role)) { c.tekshiruv = (await learn.reviews()).length; c.savollar = (await learn.questions()).length; }
   if (u.role === 'student') c.vazifalar = (await learn.homework(u)).filter(x => !x.status || x.status === 'fix').length;
   c.unread = (await one('select count(*)::int n from notifications where user_id=$1 and read_at is null', [u.id])).n;
@@ -84,13 +87,13 @@ api.get('/sessions', any, h(async req => (await q('select id,agent,seen_at,creat
 api.delete('/sessions/:id', any, h(req => q('delete from sessions where user_id=$1 and id=$2', [req.user.id, id(req)]).then(() => null)));
 api.post('/sessions/others', any, h(req => q('delete from sessions where user_id=$1 and token_hash<>$2', [req.user.id, req.user.session_hash]).then(() => null)));
 api.patch('/profile', any, h(async req => { if (req.body.name !== undefined) await q('update users set name=$2 where id=$1', [req.user.id, need(str(req.body.name, 120), 'Ismingizni yozing')]); if (typeof req.body.tg_on === 'boolean') await q('update users set tg_on=$2 where id=$1', [req.user.id, req.body.tg_on]); }));
-api.get('/telegram-link', any, h(async () => { const c = (await list()).find(s => s.key === 'tg'); need(c.bot, 'Telegram bot hali ulanmagan'); return { url: `https://t.me/${c.bot}?start=kirish` }; }));
+api.get('/telegram-link', any, h(async () => { const c = need(await config('login'), 'Telegram bot hali ulanmagan'); return { url: `https://t.me/${c.username}?start=kirish` }; }));
 api.get('/search', any, h(req => core.searchAll(req.user, str(req.query.q, 100))));
 
 /* ---------- CRM ---------- */
-const crm = role('seller', 'rop', 'founder'), lead = role('rop', 'founder'), boss = role('founder'), cur = role('curator', 'founder'), stu = role('student');
+const crm = role('seller', 'head', 'founder'), lead = role('head', 'founder'), boss = role('founder'), cur = role('curator', 'founder'), stu = role('student');
 api.get('/today', crm, h(req => core.today(req.user)));
-api.get('/leads', crm, h(req => core.listLeads(req.user, { search: str(req.query.q, 100), owner: num(req.query.owner), pipeline_id: num(req.query.pipeline), tag: str(req.query.tag, 40) || null, company_id: num(req.query.company), source: str(req.query.source, 20) || null, state: str(req.query.state, 10) || null, per: num(req.query.per) })));
+api.get('/leads', crm, h(req => core.listLeads(req.user, { search: str(req.query.q, 100), owner: num(req.query.owner), pipeline_id: num(req.query.pipeline), tag: str(req.query.tag, 40) || null, company_id: num(req.query.company), source: str(req.query.source, 20) || null, state: str(req.query.state, 10) || null, per: Math.min(5000, num(req.query.per) || 100) })));
 api.post('/leads', crm, h(req => core.createLead(req.user, { name: need(str(req.body.name), 'Ismni yozing'), phone: req.body.phone, course_id: req.body.course_id, pipeline_id: req.body.pipeline_id })));
 api.post('/leads/bulk', crm, h(req => core.bulk(req.user, req.body)));
 api.post('/leads/import', boss, h(req => core.importLeads(req.user, req.body)));
@@ -119,25 +122,38 @@ api.post('/leads/:id/tasks', crm, h(req => work.addTask(req.user, id(req), req.b
 api.post('/tasks/:id/done', crm, h(req => work.doneTask(req.user, id(req), req.body.result)));
 api.delete('/tasks/:id', crm, h(req => work.deleteTask(req.user, id(req))));
 api.post('/leads/:id/deal', crm, h(req => work.newDeal(req.user, id(req), num(req.body.course_id))));
+api.post('/leads/:id/docs', crm, h(req => docs.createDoc(req.user, id(req), num(req.body.template_id))));
+api.post('/docs/:id/send', crm, h(req => docs.sendDoc(req.user, id(req))));
+api.delete('/docs/:id', lead, h(req => docs.deleteDoc(req.user, id(req))));
+api.get('/doc-templates', boss, h(async () => ({ list: await docs.templates(), marks: await docs.marks(), org: await core.setting('org'), labels: docs.ORG })));
+api.post('/doc-templates', boss, h(req => docs.saveTemplate(req.user, req.body)));
+api.delete('/doc-templates/:id', boss, h(req => docs.deleteTemplate(id(req)).then(() => null)));
+api.get('/amo', boss, h(() => amo.state()));
+api.post('/amo/auth', boss, h(req => amo.authUrl(req.user)));
+api.post('/amo', boss, h(req => amo.start(req.user)));
+api.delete('/amo', boss, h(req => amo.undo(req.user)));
+api.get('/bots', boss, h(async () => ({ list: await bots.listBots(), on: (await list()).some(s => ['tg', 'ig'].includes(s.key) && s.on) })));
+api.post('/bots', boss, h(req => bots.saveBot(req.user, req.body)));
+api.delete('/bots/:id', boss, h(req => bots.deleteBot(id(req)).then(() => null)));
 api.post('/views', crm, h(req => work.saveView(req.user, req.body)));
 api.delete('/views/:id', crm, h(req => work.deleteView(req.user, id(req)).then(() => null)));
 api.post('/templates', lead, h(req => work.saveTemplate(req.user, req.body)));
 api.delete('/templates/:id', lead, h(req => work.deleteTemplate(id(req)).then(() => null)));
-api.get('/broadcasts', boss, h(() => work.broadcasts()));
-api.post('/broadcasts', boss, h(req => work.broadcast(req.user, req.body)));
-api.post('/broadcasts/:id/stop', boss, h(req => work.stopBroadcast(req.user, id(req))));
+api.get('/broadcasts', lead, h(() => work.broadcasts()));
+api.post('/broadcasts', lead, h(req => work.broadcast(req.user, req.body)));
+api.post('/broadcasts/:id/stop', lead, h(req => work.stopBroadcast(req.user, id(req))));
 api.post('/plans', boss, h(req => core.savePlans(req.user, req.body)));
-api.get('/debts', boss, h(() => core.debts()));
-api.get('/payments', boss, h(() => core.payments()));
+api.get('/debts', lead, h(() => core.debts()));
+api.get('/payments', lead, h(() => core.payments()));
 api.post('/payments/:id/refund', boss, h(req => core.refundManual(req.user, id(req))));
-api.put('/enrollments/:id/due', boss, h(req => core.setDue(req.user, id(req), req.body.date)));
+api.put('/enrollments/:id/due', lead, h(req => core.setDue(req.user, id(req), req.body.date)));
 api.get('/export/:kind', boss, async (req, res) => { const c = await core.exportCsv(req.user, req.params.kind); res.set({ 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="nuvi-${req.params.kind}.csv"` }).send(c); });
 api.get('/backups', boss, h(async () => ({ list: await backup.list(), s3: (await list()).find(s => s.key === 's3') })));
 api.post('/backups', boss, h(async req => { const name = await backup.run(); await core.audit(req.user, 'zaxira', name); return { name }; }));
 api.get('/backups/:name', boss, async (req, res) => { const f = backup.filePath(req.params.name); await core.audit(req.user, 'zaxira_olish', req.params.name); res.download(f); });
 api.get('/audit', boss, h(() => q('select a.id,a.via,a.action,a.detail,a.created_at,u.name from audit a left join users u on u.id=a.user_id order by a.id desc limit 200')));
-api.get('/report', lead, h(async req => { const r = await core.report({ from: str(req.query.from, 10), to: str(req.query.to, 10), pipeline_id: num(req.query.pipeline) }); return req.user.role === 'founder' ? r : rop.noMoney(r); }));
-api.get('/rop', lead, h(req => rop.overview(req.user)));
+api.get('/report', lead, h(req => core.report({ from: str(req.query.from, 10), to: str(req.query.to, 10), pipeline_id: num(req.query.pipeline) })));
+api.get('/rop', lead, h(req => rop.overview()));
 api.get('/rop/:id', crm, h(req => rop.seller(req.user, id(req))));
 api.get('/calls/:id/text', crm, h(req => rop.transcript(req.user, id(req))));
 
@@ -229,6 +245,6 @@ api.delete('/fields/:id', boss, h(req => core.deleteField(req.user, id(req))));
 api.get('/automations', boss, h(() => q(`select a.*, (select count(*)::int from runs r where r.automation_id=a.id) runs, (select count(*)::int from runs r where r.automation_id=a.id and status='error') errors from automations a order by id`)));
 api.post('/automations', boss, h(req => ev.saveAutomation(req.body)));
 api.delete('/automations/:id', boss, h(req => q('delete from automations where id=$1', [id(req)]).then(() => null)));
-api.get('/mcp-info', boss, h(async () => ({ url: base() + '/mcp', apps: await mcp.connected(), log: await q('select via,action,detail,created_at from audit where via not in (\'web\') order by id desc limit 10') })));
+api.get('/mcp-info', boss, h(async () => ({ url: base() + '/mcp', apps: await mcp.connected(), log: await q('select via,action,detail,created_at from audit where via not in (\'web\',\'Bot\') order by id desc limit 10') })));
 api.delete('/mcp-info/:cid', boss, h(req => mcp.disconnect(req.params.cid).then(() => null)));
 api.use((req, res) => res.status(404).json({ error: 'Topilmadi' }));

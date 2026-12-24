@@ -17,4 +17,4 @@ export async function notify(users, { kind, title, body = '', link = '', key = n
     if (r) push(id, 'note', { title });
   }
 }
-export const staff = async role => (await q('select id from users where role=$1 and active', [role])).map(r => r.id);
+export const staff = async (...roles) => (await q('select id from users where role=any($1) and active', [roles])).map(r => r.id);

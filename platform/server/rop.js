@@ -8,7 +8,7 @@ import * as ai from './ai.js';
 
 const DAY = 864e5, TZ = 18e6; // Toshkent, UTC+5
 const local = now => new Date(now + TZ), ymd = now => local(now).toISOString().slice(0, 10);
-const bosses = async () => [...await staff('founder'), ...await staff('rop')];
+const bosses = async () => [...await staff('founder'), ...await staff('head')];
 /** Ikki vaqt orasidagi ish vaqti (9:00–21:00), ms. Tunda kelgan lid tunda «kechikmaydi». */
 const worked = t => { t = +new Date(t) + TZ; return Math.floor(t / DAY) * 432e5 + Math.min(432e5, Math.max(0, t % DAY - 324e5)); };
 export const workMs = (a, b) => worked(b) - worked(a);
@@ -103,11 +103,11 @@ const avgSale = async () => Number((await one(`select coalesce((select avg(e.pri
 /* ---------- Rahbar sahifasi ---------- */
 const WAIT = `from leads l join stages s on s.id=l.stage_id left join users u on u.id=l.owner_id where l.waiting_since is not null and s.kind in ('open','pay')`;
 const range = (now = Date.now()) => [new Date(now - 30 * DAY), new Date(now + DAY)];
-export async function overview(actor) {
+export async function overview() {
   const r = await report(), avg = await avgSale(), m = await metrics(...range()), plan = (await setting('plan')).month;
   const waiting = (await q(`select l.owner_id id,count(*)::int n ${WAIT} group by 1`)), over = Object.fromEntries((await q(`select coalesce(t.user_id,l.owner_id) id,count(*)::int n from tasks t join leads l on l.id=t.lead_id where t.done_at is null and t.due_at<now() group by 1`)).map(x => [x.id, x.n]));
   const total = forecast({ revenue: r.revenue, plan, avg });
-  const sellers = r.sellers.map(s => { const f = forecast({ revenue: s.revenue, plan: s.plan, avg: m[s.id]?.avg || avg }); return { id: s.id, name: s.name, calls: s.calls, tasks: s.tasks, ...m[s.id], waiting: waiting.find(w => w.id === s.id)?.n || 0, overdue: over[s.id] || 0, plan: f && { done: f.done, pct: f.pct, say: say(f) }, ...(actor.role === 'founder' ? { revenue: s.revenue } : {}) }; });
+  const sellers = r.sellers.map(s => { const f = forecast({ revenue: s.revenue, plan: s.plan, avg: m[s.id]?.avg || avg }); return { id: s.id, name: s.name, calls: s.calls, tasks: s.tasks, ...m[s.id], waiting: waiting.find(w => w.id === s.id)?.n || 0, overdue: over[s.id] || 0, plan: f && { done: f.done, pct: f.pct, say: say(f) }, revenue: s.revenue }; });
   return { forecast: total && { done: total.done, pct: total.pct, say: say(total) }, sellers, waiting: waiting.reduce((n, w) => n + w.n, 0), list: await q(`select l.id,l.name,l.source,l.waiting_since,u.name owner ${WAIT} order by l.waiting_since limit 12`), ai: await ai.aiOn() };
 }
 export async function seller(actor, id) {
@@ -118,12 +118,6 @@ export async function seller(actor, id) {
     coach: await q(`select week,data from coach where user_id=$1 and data is not null and not data?'empty' order by week desc limit 8`, [id]),
     list: await q(`select c.id,c.lead_id,l.name,c.score,c.checks,c.summary,c.seconds,c.created_at from calls c join leads l on l.id=c.lead_id where c.score is not null and coalesce(c.user_id,l.owner_id)=$1 order by c.id desc limit 20`, [id]) };
 }
-/** ROP pul hisobotini koʻrmaydi: sonlar va foizlar qoladi. */
-export function noMoney(r) {
-  const { revenue, bars, weeks, prev, sellers, ...x } = r; void revenue; void bars; void weeks;
-  return { ...x, prev: { sales: prev.sales, leads: prev.leads }, sellers: sellers.map(({ revenue, plan, ...s }) => ({ ...s, pct: Number(plan) ? Math.round(revenue / plan * 100) : null })) };
-}
-
 /* ---------- 2. Kunlik hisobot ---------- */
 export async function dailyReports(now = Date.now()) {
   const h = local(now).getUTCHours(), d = ymd(now), s = await setting('rop');
@@ -137,10 +131,10 @@ export async function dailyReports(now = Date.now()) {
   if (s.evening && h >= 20) {
     const to = await fresh(await bosses(), 'pm' + d); if (!to.length) return;
     const r = await report({ from: d, to: d }), wait = await q(`select l.name,u.name owner ${WAIT} order by l.waiting_since`), avg = await avgSale(), plan = (await setting('plan')).month, month = await report();
-    const lines = money => [`Yangi lid: ${r.leads}, sotuv: ${r.sales}${money ? `, tushum: ${som(r.revenue)}` : ''}`,
-      ...r.sellers.map(x => `${x.name}: ${x.calls} qoʻngʻiroq, ${x.sales} sotuv, ${x.tasks} ish${money && x.revenue ? `, ${som(x.revenue)}` : ''}`),
+    const lines = [`Yangi lid: ${r.leads}, sotuv: ${r.sales}, tushum: ${som(r.revenue)}`,
+      ...r.sellers.map(x => `${x.name}: ${x.calls} qoʻngʻiroq, ${x.sales} sotuv, ${x.tasks} ish${x.revenue ? `, ${som(x.revenue)}` : ''}`),
       wait.length ? `Javobsiz ${wait.length} ta lid: ${wait.slice(0, 8).map(l => `${l.name} (${l.owner || 'sotuvchisiz'})`).join(', ')}${wait.length > 8 ? '…' : ''}` : 'Javobsiz lid yoʻq', say(forecast({ revenue: month.revenue, plan, avg }, now))].filter(Boolean).join('\n');
-    for (const u of to) await notify(u.id, { kind: 'report', title: 'Kun yakuni', body: lines(u.role === 'founder'), link: 'nazorat', key: 'pm' + d, max: 3000 });
+    for (const u of to) await notify(u.id, { kind: 'report', title: 'Kun yakuni', body: lines, link: 'nazorat', key: 'pm' + d, max: 3000 });
   }
 }
 

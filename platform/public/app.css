@@ -1,7 +1,7 @@
 :root{color-scheme:light dark;
 --bg:light-dark(#fff,#0E0E10);--pan:light-dark(#F3F3F1,#161618);--pan2:light-dark(#fff,#2B2B2F);--ink:light-dark(#1B1B1B,#F2F2F0);--dim:light-dark(#5E5E5E,#A6A6A6);--line:light-dark(#E2E2E0,#2B2B2F);--ctl:light-dark(#8E8E8B,#6E6E73);
 --btn:light-dark(#0057B8,#2EA8FF);--btnh:light-dark(#004A9C,#55B9FF);--onbtn:light-dark(#fff,#121212);--acc:light-dark(#0057B8,#7CC4FF);--fill:light-dark(#0057B8,#2EA8FF);--sel:light-dark(#E6F4FF,#0F2638);
---ok:light-dark(#1A7F45,#4ADE80);--bad:light-dark(#C62828,#F87171);
+--ok:light-dark(#1A7F45,#4ADE80);--bad:light-dark(#B71C1C,#F87171);
 --out:cubic-bezier(.16,1,.3,1);--in:cubic-bezier(.7,0,.84,0);--io:cubic-bezier(.65,0,.35,1);--h:'Inter Tight',Inter,system-ui,sans-serif;--hh:48px}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -235,7 +235,7 @@ dialog::backdrop,.pop::backdrop{opacity:0;transition:opacity 200ms var(--in),ove
 @starting-style{#modal[open]{opacity:0;transform:translateY(24px)}#drawer[open]{transform:translateX(100%)}.pop:popover-open{opacity:0;transform:translateY(8px)}dialog[open]::backdrop,.pop:popover-open::backdrop{opacity:0}}
 @keyframes rise{from{opacity:0;transform:translateY(16px)}}@keyframes leave{to{opacity:0;transform:translateY(16px)}}@keyframes grow-x{from{transform:scaleX(0)}}@keyframes grow-y{from{transform:translateY(100%)}}
 @keyframes letter{from{transform:translateY(660px)}}@keyframes spark{from{transform:scale(0) rotate(-90deg)}}@keyframes tick{60%,to{transform:rotate(90deg)}}@keyframes draw{from{stroke-dashoffset:30}}@keyframes pop{from{opacity:0;transform:scale(.6)}}@keyframes shake{14%,84%{transform:translateX(-6px)}28%,70%{transform:translateX(6px)}42%{transform:translateX(-4px)}56%{transform:translateX(4px)}}@keyframes col{from{transform:translateY(110%)}}
-.enter .page,.enter .inbox{animation:rise 350ms var(--out) backwards}
+.enter .page,.enter .inbox{animation:fade 200ms ease-out backwards}
 .enter .bar i,.enter .hb i{animation:grow-x 600ms var(--out) backwards;transform-origin:left}
 .vb div{overflow:hidden}.enter .vb i{animation:grow-y 600ms var(--out) calc(var(--d,0)*80ms) backwards}.enter .vb b{animation:rise 350ms var(--out) calc(var(--d,0)*80ms + 200ms) backwards}
 .enter .week .pk{animation:col 600ms var(--out) calc(var(--d,0)*80ms) backwards}
@@ -243,7 +243,7 @@ dialog::backdrop,.pop::backdrop{opacity:0;transition:opacity 200ms var(--in),ove
 /* logotip: harflar chiziqdan koʻtariladi, spark oxirida */
 .intro .lt{animation:letter 900ms var(--out) calc(var(--d)*90ms) backwards}.intro .spk{animation:spark 600ms var(--out) 780ms backwards}
 .tick{display:inline-grid;justify-items:center;gap:12px;color:var(--dim)}.tick svg{height:48px;width:auto;display:block;overflow:visible}.tick .spk{animation:tick 1s var(--io) infinite}.m .tick{grid-auto-flow:column;align-items:center}.m .tick svg{height:20px}
-.load{animation:rise 350ms var(--out)}
+.load{animation:fade 200ms ease-out}
 /* xabar */
 #toast div{animation:rise 350ms var(--out)}#toast div.go{animation:leave 200ms var(--in) forwards}
 .done{width:32px;height:32px;flex:none;animation:pop 350ms var(--out) backwards}.done path{stroke-dasharray:30;animation:draw 400ms var(--io) 220ms backwards}.done.xl{width:72px;height:72px;margin:0 auto}
@@ -281,9 +281,18 @@ kbd{font:500 12px/16px Inter;margin-left:auto;border:1px solid var(--line);borde
 /* guruh.js, ish.js */
 .nums{display:flex;gap:8px;flex-wrap:wrap}.nums label{position:relative;cursor:pointer}.nums input{position:absolute;opacity:0;inset:0;min-height:0}.nums span{display:grid;place-items:center;width:48px;height:48px;border-radius:12px;background:var(--pan);font-weight:500}.nums :checked+span{background:var(--btn);color:var(--onbtn)}.nums :focus-visible+span{outline:2px solid var(--acc);outline-offset:2px}
 .vw{display:inline-flex}.vw .btn:first-child{border-radius:12px 0 0 12px}.vw .btn:last-child{border-radius:0 12px 12px 0}
-.tools{flex-wrap:wrap}.tools>input:not([data-date]){flex:1 1 240px;width:auto}
+.tools{flex-wrap:wrap}.tools>input:not([data-date]){flex:2 1 220px;width:auto}.tools>.sel:not(:only-child){flex:1 1 150px;min-width:0}
 .mk{display:flex;margin-top:8px}.mk button{flex:1}
 @media(max-width:560px){.tools>input:not([data-date]){flex-basis:100%}.tools .sel{flex:1 1 calc(50% - 6px);min-width:0}.many b{display:none}#nav a{min-width:0}}
+
+.gate:has(.own)>div>h1+p{min-height:50px}
+
+/* Savolli bot */
+.nd h2{margin:0}.an{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,.7fr) 48px;gap:8px;margin-bottom:8px}.an .sel{min-width:0}.nd input,.nd textarea,.nd .sel>button{background:var(--pan2)}.btn.sm{min-height:44px;padding:0 12px;font-size:14px}.sim .msgs{max-height:46vh;min-height:220px;padding:0}
+@media(max-width:560px){.nd{padding:16px}.an{grid-template-columns:minmax(0,1fr) 48px;padding-bottom:12px;border-bottom:1px solid var(--line)}.an>:nth-child(2){grid-row:2;grid-column:1/-1}.an>:nth-child(3){grid-row:3;grid-column:1/-1}.an>:nth-child(4){grid-row:1;grid-column:2}}
+.m a:not(.pic,.fl){color:inherit;text-decoration:underline;overflow-wrap:anywhere}
+.steps{margin:0;padding-left:24px}.steps li{list-style:decimal;margin-bottom:12px}
+@media(max-width:560px){#nav a[href="#sozlama"]:nth-child(n+7){display:none}}
 
 /* ===== Jamoa koʻrinishi (.pro): zich ish ekrani. Oʻquvchi ekrani oʻzgarmaydi =====
    Brendbuk: oq va mist 60%, ink 30%, sky 10%. Rang yaxlit: yangi rang, gradient, shaffoflik, soya yoʻq.
@@ -311,8 +320,8 @@ kbd{font:500 12px/16px Inter;margin-left:auto;border:1px solid var(--line);borde
 .pro .card b{align-items:flex-start;font-weight:500}.pro .card b>span{overflow-wrap:anywhere}.src{flex:none;color:var(--dim);font-style:normal}
 .pro .card .why{display:block;width:fit-content;max-width:100%}.pro .why.bad,.pro .why.wait{padding:0 8px;border-radius:999px;font-weight:500}.pro .why.bad{background:#2EA8FF;color:#121212}.pro .why.wait{background:var(--pan);color:var(--ink)}.pro .why.next{color:var(--ink)}
 .pro .tags span{background:var(--pan);color:var(--dim);border-radius:999px}
-.pro .tags,.own{display:inline-flex;vertical-align:middle;margin:8px 8px 0 0}.pro .tags span{line-height:20px;padding-block:0}
-.own{align-items:center;gap:4px;font-size:12px;line-height:16px;color:var(--dim)}.pro .own .av{width:20px;height:20px;font-size:9px}
+.pro .tags,.ow{display:inline-flex;vertical-align:middle;margin:8px 8px 0 0}.pro .tags span{line-height:20px;padding-block:0}
+.ow{align-items:center;gap:4px;font-size:12px;line-height:16px;color:var(--dim)}.pro .ow .av{width:20px;height:20px;font-size:9px}
 @media(min-width:901px){
 .pro:not(.in){--hh:36px;font-size:14px;line-height:21px}.pro h1{font-size:26px;line-height:32px}.pro h2{font-size:16px;line-height:24px;font-weight:500}
 .pro :is(small,label.f,.ln small,.ln .end,.who .end,.inbox .ln .end,.ev,.th,.vl small){font-size:12px;line-height:16px}.pro label.f{gap:4px}.pro label.f>*{font-size:14px}.pro label.f>.err{font-size:12px}

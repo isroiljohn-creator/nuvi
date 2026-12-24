@@ -6,7 +6,7 @@ export async function up(name) { if (skip) return; t = await start(name); f = aw
 export async function down() { if (skip) return; await b.close(); await t.stop(); }
 export const open = async (phone, mobile) => {
   const x = await b.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 } }), p = await x.newPage(); p.setDefaultTimeout(5000);
-  p.on('pageerror', e => errs.push(e.message)); await p.route(/fonts\.g/, r => r.abort());
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && /TypeError|ReferenceError/.test(m.text())) errs.push(m.text()); }); // ushlab qolingan xato ham koʻrinsin await p.route(/fonts\.g/, r => r.abort());
   await p.goto(t.base); await p.fill('#lg-phone', phone); await p.click('form .btn.p'); await p.waitForSelector('#lg-code'); await p.fill('#lg-code', (await p.locator('main p').first().textContent()).match(/\d{6}/)[0]); await p.waitForSelector('#nav');
   p.nav = async h => { await p.evaluate(h => { location.hash = h; }, h); await p.waitForFunction(h => location.hash === '#' + h && S.view + (S.arg ? '/' + S.arg : '') === h && !document.querySelector('#main[data-busy]'), h); };
   p.calm = re => p.waitForFunction(re => new RegExp(re).test(location.hash) && '#' + S.view + '/' + S.arg === location.hash && !document.querySelector('#main[data-busy]'), re);

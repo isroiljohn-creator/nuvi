@@ -35,6 +35,9 @@ Kirgach, Sozlamalar → Ulanishlar boʻlimidan Telegram botni ulang. Keyingi kod
 - `server/work.js`: sotuvchi ishlari, tayyor javoblar, filtrlar, ommaviy xabar, qayta savdo.
 - `server/hooks.js`: Telegram, Instagram, sayt formasi, OnlinePBX, Payme, Click.
 - `server/events.js`: avtomatik xabarlar va webhooklar.
+- `server/bots.js`: savolli bot (Telegram, Instagram). Suhbat holati `bot_runs` da.
+- `server/docs.js`: shartnoma va hisob shablonlari, `/hujjat/:token` sahifasi.
+- Rollar: `founder`, `head` (sotuv rahbari: hamma lid, toʻlov, hisobot; sozlama yoʻq), `seller`, `curator`, `student`.
 - `server/mcp.js`: Claude va ChatGPT uchun MCP (OAuth). Manzil: `PUBLIC_URL/mcp`.
 - `public/`: interfeys. `guruh.js` Academy, `ish.js` CRM qoʻshimchalari.
 
@@ -52,6 +55,16 @@ Tashqi dastur (masalan, Telegram bot) uchun: `GET /api/v1/groups` va `/api/v1/gr
 - Har kuni `UPLOAD_DIR/backups` ga oʻzi olinadi, oxirgi 14 tasi turadi. Sozlamalar → Zaxira nusxa: qoʻlda olish va yuklab olish.
 - Shu diskning oʻzi yoʻqolishidan faqat tashqi xotira (S3, Cloudflare R2) saqlaydi: Sozlamalar → Ulanishlar. Baza, video va fayllar u yerga boradi.
 - Tiklash: `node server/restore.js nuvi-....gz --ustidan`. `APP_SECRET` avvalgisi boʻlsin, aks holda ulanishlar qaytadan kiritiladi. Tashqi xotiradagi `video/*` ni `UPLOAD_DIR` ga, `fayl/*` ni `UPLOAD_DIR/files` ga qaytaring. Hamma qaytadan kiradi.
+
+## Umumiy Telegram bot (@nuvi_ai)
+
+Bot boshqa dasturda (`nuvi-oquvchi`) ishlaydi, tokeni oʻsha yerda qoladi. Bu yerda `TG_RELAY_URL`, `TG_RELAY_KEY`, `TG_RELAY_BOT` beriladi.
+- Biz → bot: `POST {TG_RELAY_URL}/nuvi/sendMessage`, sarlavha `x-nuvi-key`, tana Telegramning `sendMessage` parametrlari.
+- Bot → biz: `/start kirish` va shundan keyin yuborilgan kontakt `POST /hooks/telegram` ga oʻtadi, sarlavha `x-telegram-bot-api-secret-token` (oʻsha kalit).
+
+## Sendly
+
+Sozlamalar → Ulanishlar → Sendly manzil beradi: `POST /hooks/sendly/<kalit>`. Sendly’da har kanal uchun Integratsiyalar → Google Sheets joyiga qoʻyiladi. Sendly AI telefon raqamini olganda lidni JSON qilib yuboradi, yetmasa 5 martagacha qayta urinadi. Faqat Instagram kanallari va Facebook formasi; Sendly’ning Telegram botlari bu yoʻl bilan yubormaydi. Javob Sendly yoki Instagram’da yoziladi.
 
 ## Uzum Bank
 

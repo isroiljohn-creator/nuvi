@@ -80,3 +80,32 @@ test('Avtomatik xabarlar: ketma-ketlik, javobda toʻxtash, tungi vaqt', async ()
   await tg({ id: 90, message_id: 1, text: 'Salom' }); await ev.tick(at(23)); assert.equal((await f.get('/api/leads?tag=yangi')).d.length, 2); await ev.tick(at(10, 1)); assert.equal((await f.get('/api/leads?tag=yangi')).d.length, 3);
 });
 test('webhook ichki manzilga yuborilmaydi', async () => { for (const url of ['http://example.com', 'https://localhost/x', 'https://127.0.0.1/', 'https://10.0.0.1/']) assert.equal((await f.post('/api/webhooks', { url })).s, 400, url); });
+
+test('boshqa dasturdagi bot tortib olinmaydi', async () => { t.reply.getWebhookInfo = { ok: true, result: { url: 'https://boshqa.uz/webhook' } }; const n = t.sent.length, r = await f.put('/api/integrations/tg', { token: 'YANGI' }); delete t.reply.getWebhookInfo; assert.equal(r.s, 400); assert.match(r.d.error, /boshqa\.uz/); assert.ok(!t.sent.slice(n).some(x => /setWebhook/.test(x.url))); });
+
+test('umumiy bot: faqat kirish, lid ochilmaydi, token kerak emas', async () => {
+  await t.q(`delete from integrations where key in ('tg','sms')`); const dev = process.env.DEV_LOGIN; Object.assign(process.env, { TG_RELAY_URL: t.mock + '/bot', TG_RELAY_KEY: 'umumiy-kalit' }); const { startLogin, verifyLogin } = await import('../server/auth.js');
+  const a = await t.as(), hook = (m, key = 'umumiy-kalit') => a.post('/hooks/telegram', { message: { message_id: 1, chat: { id: 9090, type: 'private' }, from: { id: 9090, first_name: 'Begona' }, ...m } }, { 'x-telegram-bot-api-secret-token': key }), leads = async () => (await t.q('select count(*)::int n from leads'))[0].n, out = () => t.sent.filter(x => x.url === '/bot/nuvi/sendMessage');
+  try {
+    delete process.env.DEV_LOGIN; const was = await leads(); t.sent.length = 0; const r = await startLogin('900000001'); assert.equal(r.url, 'https://t.me/nuvi_ai?start=kirish');
+    assert.equal((await hook({ text: 'x' }, 'xato')).s, 403); await hook({ text: 'Dars qachon' }); assert.equal(out().length, 0); assert.equal(await leads(), was, 'oddiy xabar lid boʻlmaydi');
+    await hook({ text: '/start kirish' }); assert.equal(out().at(-1).headers['x-nuvi-key'], 'umumiy-kalit'); assert.ok(out().at(-1).body.reply_markup.keyboard[0][0].request_contact);
+    await hook({ contact: { phone_number: '+998900000001', user_id: 1 } }); assert.match(out().at(-1).body.text, /oʻz raqamingizni/); await hook({ contact: { phone_number: '+998991110000', user_id: 9090 } }); assert.match(out().at(-1).body.text, /roʻyxatda yoʻq/); assert.equal(await leads(), was);
+    await hook({ contact: { phone_number: '998900000001', user_id: 9090 } }); assert.ok((await verifyLogin('900000001', out().at(-1).body.text.match(/\d{6}/)[0])).token); assert.deepEqual(await startLogin('900000001'), { sent: 'telegram' }); assert.equal(out().at(-1).body.chat_id, 9090);
+    t.reply['/bot/nuvi/sendMessage'] = { $status: 500 }; const log = console.log, L = []; console.log = x => L.push(x); try { assert.deepEqual(await startLogin('900000001'), { sent: 'log' }); } finally { console.log = log; delete t.reply['/bot/nuvi/sendMessage']; } assert.equal(L.length, 1);
+    assert.ok(!t.sent.some(x => /setWebhook|deleteWebhook|getUpdates/.test(x.url)), 'botning ulanishiga tegilmaydi'); process.env.DEV_LOGIN = dev; const s = (await f.get('/api/integrations')).d.services.find(x => x.key === 'tg'); assert.equal(s.on, false, 'mijozlar boti alohida'); assert.equal(s.login, 'nuvi_ai');
+  } finally { process.env.DEV_LOGIN = dev; delete process.env.TG_RELAY_URL; delete process.env.TG_RELAY_KEY; await t.q(`update users set telegram_id=null where phone='998900000001'`); }
+});
+
+test('Sendly: lid tushadi, takror va sinov lid ochmaydi, begona raqam almashtirilmaydi', async () => {
+  await f.put('/api/integrations/sendly', {}); const s = (await f.get('/api/integrations')).d.services.find(x => x.key === 'sendly'), p = new URL(s.hook).pathname, a = await t.as(), n = async () => (await t.q('select count(*)::int n from leads'))[0].n;
+  const L = { contactId: 'c-1', full_name: 'Farhod Atoyev', phone: '+998936580001', source: 'farhod.ataev', channelType: 'instagram', interest: 'Mijoz kurs sotib olmoqchi', message: '93 658 00 01', tags: ['Lid', 'Issiq', 'Telefon qoldirgan'] };
+  assert.equal((await a.post('/hooks/sendly/xato', L)).s, 403); assert.equal((await a.post(p, { ...L, contactId: '' })).s, 400); const was = await n();
+  assert.equal((await a.post(p, { ...L, contactId: 'integration-test-1', source: 'sendly_test' })).d.test, true); assert.equal(await n(), was);
+  await Promise.all([a.post(p, L), a.post(p, L)]); assert.equal(await n(), was + 1); const l = (await f.get('/api/leads?q=farhod')).d[0]; assert.equal(l.phone, '998936580001'); assert.equal(l.source, 'ig'); assert.deepEqual(l.tags, ['Issiq']); assert.ok(l.waiting_since);
+  const d = (await f.get('/api/leads/' + l.id)).d; assert.equal(d.log.filter(m => m.channel === 'sendly').length, 1); assert.match(d.log[0].body, /sotib olmoqchi[^]*https:\/\/ig\.me\/m\/farhod\.ataev/); assert.equal(d.can, false, 'javob Sendly’da yoziladi');
+  await a.post(p, { ...L, interest: 'Toʻladi', tags: ['Sotib oldi'] }); assert.equal(await n(), was + 1); assert.deepEqual((await f.get('/api/leads/' + l.id)).d.lead.tags.sort(), ['Issiq', 'Sotib oldi']);
+  await a.post(p, { contactId: 'c-2', full_name: "Noma'lum mijoz", phone: '12', source: 'aziza.sh', message: 'Narxi?' }); const z = (await f.get('/api/leads?q=aziza.sh')).d[0]; assert.equal(z.phone, null); assert.match((await f.get('/api/leads/' + z.id)).d.log[0].body, /Yozgan raqami: 12/);
+  await a.post(p, { contactId: 'c-2', phone: '936580001', source: 'aziza.sh', message: 'Raqamim' }); assert.equal((await f.get('/api/leads/' + z.id)).d.lead.phone, null); await a.post(p, { contactId: 'c-2', phone: '936580002', source: 'aziza.sh', message: 'Mana' }); assert.equal((await f.get('/api/leads/' + z.id)).d.lead.phone, '998936580002');
+  await f.del('/api/integrations/sendly'); assert.equal((await a.post(p, L)).s, 403);
+});
