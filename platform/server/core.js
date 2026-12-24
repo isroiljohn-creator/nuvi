@@ -236,14 +236,14 @@ export function workTime(t) {
   return new Date(d - 18e6);
 }
 /** Kanaldan kelgan xabar: kartani topadi yoki yaratadi. */
-export async function inbound({ channel, external_id, name, phone: ph, email = null, body, message_id = null, course_id = null }) {
+export async function inbound({ channel, source = channel, external_id, name, phone: ph, email = null, body, message_id = null, course_id = null }) {
   return tx(async () => {
     if (external_id) await q('select pg_advisory_xact_lock(hashtext($1))', [channel + ':' + external_id]);
     if (message_id && await one('select 1 from messages where channel=$1 and external_id=$2', [channel, message_id])) return null;
     let id = external_id && (await one('select lead_id from lead_channels where channel=$1 and external_id=$2', [channel, external_id]))?.lead_id;
     let fresh = false;
     if (!id) {
-      const r = await createLead(null, { name, phone: ph, email, course_id, source: channel });
+      const r = await createLead(null, { name, phone: ph, email, course_id, source });
       id = r.id; fresh = !r.old;
       if (external_id) await q('insert into lead_channels values($1,$2,$3)', [channel, external_id, id]);
     }

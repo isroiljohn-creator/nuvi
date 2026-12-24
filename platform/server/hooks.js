@@ -139,6 +139,30 @@ hooks.post('/hooks/meta', raw, async (req, res) => {
   res.sendStatus(200);
 });
 
+/* ---------- Sendly ---------- */
+/** Sendly AI telefon raqamini olgach, lidni shu yerga yuboradi (kanal sozlamasidagi «Google Sheets» manzili). Yozishma Sendly’da qoladi. */
+hooks.post('/hooks/sendly/:key', raw, async (req, res) => {
+  const c = await config('sendly'), b = req.body || {}, id = str(b.contactId, 200);
+  if (!c || !same(req.params.key, c.hook)) return res.sendStatus(403);
+  if (!id) return res.status(400).json({ error: 'contactId kerak' });
+  await markOk('sendly');
+  if (id.startsWith('integration-test-')) return res.json({ ok: true, test: true }); // Sendly’dagi «Tekshirish» tugmasi
+  const u = str(b.source, 80).replace(/^@/, ''), user = /^[\w.]{2,40}$/.test(u) && !['instagram', 'telegram', 'facebook_leads', 'web'].includes(u) && !/^user_\d+$/.test(u) ? u : '', tg = b.channelType === 'telegram' || u === 'telegram';
+  let ph = null; try { ph = phone(b.phone); } catch {}
+  const name = str(b.full_name, 120), said = [...new Set([str(b.interest, 1500), str(b.message, 1500)].filter(Boolean))].join('\n\n');
+  const body = [said || 'Raqamini qoldirdi', b.phone && !ph && `Yozgan raqami: ${str(b.phone, 80)}`, user && (tg ? `Yozish: https://t.me/${user}` : `Yozish: https://ig.me/m/${user}`)].filter(Boolean).join('\n\n');
+  const r = await tx(async () => {
+    const r = await inbound({ channel: 'sendly', source: b.source === 'facebook_leads' ? 'meta' : tg ? 'tg' : 'ig', external_id: id, name: !name || /^noma.?lum mijoz$/i.test(name) ? user || 'Instagram mijozi' : name, phone: ph, email: str(b.email, 200) || null, body, message_id: crypto.createHash('sha256').update([id, b.phone, b.interest, b.message].join('\x1f')).digest('hex').slice(0, 32) });
+    if (!r) return null;
+    // Karta oldin raqamsiz ochilgan boʻlsa toʻldiramiz; raqam birovniki boʻlsa, tegmaymiz
+    if (ph) await q('update leads set phone=$2 where id=$1 and phone is null and not exists(select 1 from leads where phone=$2)', [r.id, ph]);
+    const tags = (Array.isArray(b.tags) ? b.tags : []).map(t => str(t, 40)).filter(t => t && !['Lid', 'Telefon qoldirgan'].includes(t)).slice(0, 10);
+    if (tags.length) await q('update leads set tags=(select array_agg(distinct t) from unnest(tags||$2::text[]) t) where id=$1', [r.id, tags]);
+    return r;
+  });
+  res.json({ ok: true, id: r?.id ?? null });
+});
+
 /* ---------- Sayt formasi ---------- */
 hooks.options('/api/public/lead', cors);
 hooks.post('/api/public/lead', cors, rateLimit({ windowMs: 6e5, limit: 20, message: { error: 'Birozdan keyin urining' } }), express.json({ limit: '10kb' }), async (req, res) => {

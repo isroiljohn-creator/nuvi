@@ -62,6 +62,10 @@ Bot boshqa dasturda (`nuvi-oquvchi`) ishlaydi, tokeni oʻsha yerda qoladi. Bu ye
 - Biz → bot: `POST {TG_RELAY_URL}/nuvi/sendMessage`, sarlavha `x-nuvi-key`, tana Telegramning `sendMessage` parametrlari.
 - Bot → biz: `/start kirish` va shundan keyin yuborilgan kontakt `POST /hooks/telegram` ga oʻtadi, sarlavha `x-telegram-bot-api-secret-token` (oʻsha kalit).
 
+## Sendly
+
+Sozlamalar → Ulanishlar → Sendly manzil beradi: `POST /hooks/sendly/<kalit>`. Sendly’da har kanal uchun Integratsiyalar → Google Sheets joyiga qoʻyiladi. Sendly AI telefon raqamini olganda lidni JSON qilib yuboradi, yetmasa 5 martagacha qayta urinadi. Faqat Instagram kanallari va Facebook formasi; Sendly’ning Telegram botlari bu yoʻl bilan yubormaydi. Javob Sendly yoki Instagram’da yoziladi.
+
 ## Uzum Bank
 
 Rasmiy hujjat ochilmagan muhitda, ochiq kutubxonalardagi tavsif boʻyicha yozilgan. Haqiqiy pul olishdan oldin Uzumning sinov hisobida beshta soʻrovni (`check, create, confirm, reverse, status`) va toʻlov havolasidagi `account` parametrini tekshiring.

@@ -96,3 +96,16 @@ test('umumiy bot: faqat kirish, lid ochilmaydi, token kerak emas', async () => {
     assert.ok(!t.sent.some(x => /setWebhook|deleteWebhook|getUpdates/.test(x.url)), 'botning ulanishiga tegilmaydi'); process.env.DEV_LOGIN = dev; const s = (await f.get('/api/integrations')).d.services.find(x => x.key === 'tg'); assert.equal(s.on, false, 'mijozlar boti alohida'); assert.equal(s.login, 'nuvi_ai');
   } finally { process.env.DEV_LOGIN = dev; delete process.env.TG_RELAY_URL; delete process.env.TG_RELAY_KEY; await t.q(`update users set telegram_id=null where phone='998900000001'`); }
 });
+
+test('Sendly: lid tushadi, takror va sinov lid ochmaydi, begona raqam almashtirilmaydi', async () => {
+  await f.put('/api/integrations/sendly', {}); const s = (await f.get('/api/integrations')).d.services.find(x => x.key === 'sendly'), p = new URL(s.hook).pathname, a = await t.as(), n = async () => (await t.q('select count(*)::int n from leads'))[0].n;
+  const L = { contactId: 'c-1', full_name: 'Farhod Atoyev', phone: '+998936580001', source: 'farhod.ataev', channelType: 'instagram', interest: 'Mijoz kurs sotib olmoqchi', message: '93 658 00 01', tags: ['Lid', 'Issiq', 'Telefon qoldirgan'] };
+  assert.equal((await a.post('/hooks/sendly/xato', L)).s, 403); assert.equal((await a.post(p, { ...L, contactId: '' })).s, 400); const was = await n();
+  assert.equal((await a.post(p, { ...L, contactId: 'integration-test-1', source: 'sendly_test' })).d.test, true); assert.equal(await n(), was);
+  await Promise.all([a.post(p, L), a.post(p, L)]); assert.equal(await n(), was + 1); const l = (await f.get('/api/leads?q=farhod')).d[0]; assert.equal(l.phone, '998936580001'); assert.equal(l.source, 'ig'); assert.deepEqual(l.tags, ['Issiq']); assert.ok(l.waiting_since);
+  const d = (await f.get('/api/leads/' + l.id)).d; assert.equal(d.log.filter(m => m.channel === 'sendly').length, 1); assert.match(d.log[0].body, /sotib olmoqchi[^]*https:\/\/ig\.me\/m\/farhod\.ataev/); assert.equal(d.can, false, 'javob Sendly’da yoziladi');
+  await a.post(p, { ...L, interest: 'Toʻladi', tags: ['Sotib oldi'] }); assert.equal(await n(), was + 1); assert.deepEqual((await f.get('/api/leads/' + l.id)).d.lead.tags.sort(), ['Issiq', 'Sotib oldi']);
+  await a.post(p, { contactId: 'c-2', full_name: "Noma'lum mijoz", phone: '12', source: 'aziza.sh', message: 'Narxi?' }); const z = (await f.get('/api/leads?q=aziza.sh')).d[0]; assert.equal(z.phone, null); assert.match((await f.get('/api/leads/' + z.id)).d.log[0].body, /Yozgan raqami: 12/);
+  await a.post(p, { contactId: 'c-2', phone: '936580001', source: 'aziza.sh', message: 'Raqamim' }); assert.equal((await f.get('/api/leads/' + z.id)).d.lead.phone, null); await a.post(p, { contactId: 'c-2', phone: '936580002', source: 'aziza.sh', message: 'Mana' }); assert.equal((await f.get('/api/leads/' + z.id)).d.lead.phone, '998936580002');
+  await f.del('/api/integrations/sendly'); assert.equal((await a.post(p, L)).s, 403);
+});
