@@ -346,3 +346,9 @@ kbd{font:500 12px/16px Inter;margin-left:auto;border:1px solid var(--line);borde
 @media(max-width:760px){.pro .col{padding:0}.pro .ln{min-height:56px}}
 /* kartadagi boʻsh maydonlar: ichki roʻyxat toʻliq enida, belgisi oʻz holatini koʻrsatadi */
 .more .more{grid-column:1/-1;border:0;padding:0}.more[open] .more:not([open]) summary svg{transform:none}
+
+/* dars bloklari va savollar */
+.blk{display:grid;gap:24px;margin-top:32px}.blk:empty{display:none}.blk figure{margin:0;display:grid;gap:8px}.blk img{max-width:100%;height:auto;border-radius:16px}.vw{display:grid;gap:8px}
+.mdt{display:grid;gap:12px;max-width:70ch;overflow-wrap:anywhere}.mdt>*{margin:0}.mdt ul,.mdt ol{padding-left:24px;display:grid;gap:4px}.mdt ul{list-style:disc}.mdt ol{list-style:decimal}.mdt blockquote{border-left:3px solid var(--acc);padding-left:16px}.mdt :is(pre,code){font:14px/1.5 ui-monospace,Menlo,monospace;background:var(--bg);border-radius:4px;padding:0 4px}.mdt pre{padding:12px;border-radius:12px;overflow-x:auto}.mdt a{color:var(--acc);text-decoration:underline}.tw{overflow-x:auto}.mdt table{border-collapse:collapse}.mdt :is(td,th){border:1px solid var(--line);padding:8px 12px;text-align:left}
+.fill{line-height:3.2}.fill .gap{display:inline-block;width:160px;min-height:40px;margin:0 4px}.fill .sel{display:inline-block;width:auto;min-width:140px;margin:0 4px;vertical-align:middle;line-height:1.4}
+.qi{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px}.qi img{max-width:100%;max-height:320px;border-radius:12px}.qi span{position:relative}.qi span img{max-height:120px}.qi span .btn{position:absolute;top:4px;right:4px}fieldset[hidden]{display:none}

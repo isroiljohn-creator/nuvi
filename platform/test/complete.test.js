@@ -1,6 +1,6 @@
 // Interfeysda osilib qolgan tugma, forma, maydon, havola yoki belgi boʻlmasin.
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import vm from 'node:vm';
-const P = new URL('../public/', import.meta.url), src = f => fs.readFileSync(new URL(f, P), 'utf8'), UI = ['app.js', 'ui.js', 'sales.js', 'learn.js', 'manage.js', 'sites.js', 'more.js', 'guruh.js', 'ish.js', 'bot.js', 'amo.js', 'start.js'], all = UI.map(src).join('\n');
+const P = new URL('../public/', import.meta.url), src = f => fs.readFileSync(new URL(f, P), 'utf8'), UI = ['app.js', 'ui.js', 'sales.js', 'learn.js', 'manage.js', 'sites.js', 'more.js', 'guruh.js', 'dars.js', 'ru.js', 'ish.js', 'bot.js', 'amo.js', 'start.js'], all = UI.map(src).join('\n');
 const uses = (...re) => [...new Set(re.flatMap(r => [...all.matchAll(r)].map(m => m[1])))].filter(x => x && !/[${]/.test(x));
 const keys = name => { // const X={ ... } ichidagi kalitlar
   const i = all.indexOf(`const ${name}={`); assert.ok(i > 0, name); let d = 0, out = [], j = all.indexOf('{', i), tok = '', q = null; const st = [];

@@ -16,3 +16,16 @@ export function access({ price, paid, override = '', due_at }, lessons, rules = 
   const modules = new Set(lessons.map(l => l.module)).size, k = Math.floor(paid * modules / price);
   return r(Math.max(demo, lessons.filter(l => l.module < k).length), `${Math.floor(paid * 100 / price)}% toʻlagan`);
 }
+/**
+ * Har dars nega yopiq: '' ochiq, 'pay' toʻlov yetmagan, 'date' vaqti kelmagan, 'prev' oldingisi tugamagan.
+ * Koʻrilgan dars yopilmaydi. Bonus modul keyingilarni ushlab turmaydi. debt: imtihoni topshirilmagan modullar.
+ */
+export function gates(a, override, lessons, { seq = false, done = new Set(), debt = new Set(), now = Date.now() } = {}) {
+  let ok = true, last = -1;
+  return lessons.map((l, i) => {
+    if (l.module !== last) { if (last >= 0 && debt.has(last)) ok = false; last = l.module; }
+    const seen = done.has(l.id), why = i >= a.open ? 'pay' : override === 'open' || seen ? '' : l.opens_at && +new Date(l.opens_at) > now ? 'date' : seq && !ok && !l.bonus ? 'prev' : '';
+    if (!seen && !l.bonus) ok = false;
+    return why;
+  });
+}

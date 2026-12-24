@@ -67,7 +67,7 @@ api.get('/me', h(async req => {
   const at = { product: productOf(req), urls: urls() }, u = await sessionUser(req); if (!u) return { user: null, ...at };
   const c = { ...at };
   if (['seller', 'head', 'founder'].includes(u.role)) { c.bugun = (await core.today(u)).length; c.schema = await core.schema(); if (u.role !== 'founder') for (const s of c.schema.sellers) delete s.plan; c.ishlar = await work.dueCount(u); c.views = await work.views(u); c.companies = (await one('select count(*)::int n from companies')).n; c.ai = await ai.aiOn(); }
-  if (['curator', 'founder'].includes(u.role)) { c.tekshiruv = (await learn.reviews()).length; c.savollar = (await learn.questions()).length; }
+  if (['curator', 'founder'].includes(u.role)) { c.tekshiruv = (await learn.reviews(u)).length; c.savollar = (await learn.questions(u)).length; }
   if (u.role === 'student') c.vazifalar = (await learn.homework(u)).filter(x => !x.status || x.status === 'fix').length;
   c.unread = (await one('select count(*)::int n from notifications where user_id=$1 and read_at is null', [u.id])).n;
   return { user: { id: u.id, name: u.name, role: u.role, phone: u.phone, tg: !!u.telegram_id, tg_on: u.tg_on }, v: VERSION, ...c };
@@ -166,9 +166,11 @@ api.get('/surveys/:id', stu, h(req => exam.surveyView(req.user, id(req))));
 api.post('/surveys/:id/answer', stu, h(req => exam.answerSurvey(req.user, id(req), req.body.answers)));
 api.post('/lessons/:id/rate', stu, h(req => exam.rate(req.user, id(req), req.body)));
 api.get('/lessons/:id', stu, h(req => learn.lessonView(req.user, id(req))));
-api.post('/lessons/:id/play', stu, h(req => learn.play(req.user, id(req))));
+api.post('/lessons/:id/play', stu, h(req => learn.play(req.user, id(req), str(req.body?.video, 60) || undefined)));
 api.post('/play/ping', stu, h(req => learn.ping(req.user, req.body.token)));
 api.post('/lessons/:id/finish', stu, h(req => learn.finish(req.user, id(req))));
+api.post('/lessons/:id/practice', stu, limit(60), h(req => learn.practice(req.user, id(req), req.body.answers)));
+api.post('/courses/:id/join', stu, h(req => learn.join(req.user, id(req))));
 api.post('/lessons/:id/quiz', stu, h(req => learn.quiz(req.user, id(req), req.body.choice)));
 api.get('/lessons/:id/tutor', stu, h(req => learn.tutorHistory(req.user, id(req))));
 api.post('/lessons/:id/tutor', stu, limit(30), h(req => learn.tutor(req.user, id(req), req.body.text)));
@@ -176,15 +178,15 @@ api.post('/lessons/:id/curator', stu, limit(20), h(req => learn.askCurator(req.u
 api.get('/homework', stu, h(req => learn.homework(req.user)));
 api.get('/homework/:id', stu, h(req => learn.homeworkFor(req.user, id(req))));
 api.post('/homework/:id', stu, limit(30), h(req => learn.submit(req.user, id(req), req.body.answer, req.body.files)));
-api.get('/ranking', stu, h(req => learn.ranking(req.user)));
+api.get('/ranking', stu, h(req => learn.ranking(req.user, req.query.doira)));
 api.get('/orders/:id', stu, h(req => orderStatus(req.user.id, id(req))));
 api.post('/pay', stu, h(async req => ({ url: await payLink(req.user.id, req.body) })));
 
 /* ---------- Kurator ---------- */
-api.get('/reviews', cur, h(() => learn.reviews()));
+api.get('/reviews', cur, h(req => learn.reviews(req.user)));
 api.get('/reviews/:id', cur, h(req => learn.reviewOne(id(req))));
 api.post('/reviews/:id', cur, h(req => learn.grade(req.user, id(req), req.body)));
-api.get('/questions', cur, h(() => learn.questions()));
+api.get('/questions', cur, h(req => learn.questions(req.user)));
 api.post('/questions/:id', cur, h(req => learn.answer(req.user, id(req), req.body.text)));
 api.get('/students', cur, h(() => core.students()));
 api.post('/students/:id/remind', cur, h(req => learn.remind(id(req))));
@@ -213,6 +215,14 @@ api.get('/surveys/:id/results', boss, h(req => exam.surveyResults(id(req))));
 api.post('/lessons/:id/files', boss, h(req => learn.addFile(req.user, id(req), req.body.file_id)));
 api.delete('/lesson-files/:fid', boss, h(req => learn.dropFile(req.params.fid).then(() => null)));
 api.put('/enrollments/:id/override', boss, h(req => core.setOverride(req.user, id(req), req.body.value)));
+api.post('/exams/draft', boss, limit(20), h(req => exam.draft(req.body)));
+api.post('/courses/draft', boss, limit(10), h(req => exam.draftCourse(req.user, req.body)));
+api.put('/lessons/:id/practice', boss, h(req => learn.savePractice(req.user, id(req), req.body.questions)));
+api.get('/lessons/:id/videos', boss, h(req => learn.videoState(id(req))));
+api.post('/ratings/reply', cur, h(req => exam.replyNote(req.user, req.body)));
+api.get('/collections', boss, h(() => learn.collections()));
+api.post('/collections', boss, h(req => learn.saveCollection(req.user, req.body)));
+api.delete('/collections/:id', boss, h(req => learn.deleteCollection(req.user, id(req))));
 api.get('/courses', boss, h(req => learn.editor(num(req.query.id))));
 api.post('/courses', boss, h(req => learn.saveCourse(req.user, req.body)));
 api.post('/modules', boss, h(req => learn.saveModule(req.user, req.body)));
@@ -221,7 +231,7 @@ api.delete('/lessons/:id', boss, h(req => learn.deleteLesson(req.user, id(req)))
 api.delete('/modules/:id', boss, h(req => learn.deleteModule(req.user, id(req))));
 api.post('/move/:kind/:id', boss, h(req => learn.move(req.params.kind, id(req), Number(req.body.dir))));
 const upload = multer({ storage: multer.diskStorage({ destination: (_r, _f, cb) => { fs.mkdirSync(learn.UPLOADS, { recursive: true }); cb(null, learn.UPLOADS); }, filename: (_r, _f, cb) => cb(null, crypto.randomUUID() + '.mp4') }), limits: { fileSize: 2 * 1024 ** 3, files: 1 }, fileFilter: (_r, f, cb) => cb(f.mimetype === 'video/mp4' ? null : new Err('Faqat MP4 video'), f.mimetype === 'video/mp4') });
-api.post('/lessons/:id/video', boss, upload.single('video'), h(req => learn.setVideo(id(req), need(req.file, 'Video tanlang').filename)));
+api.post('/lessons/:id/video', boss, upload.single('video'), h(req => { const v = need(req.file, 'Video tanlang').filename; return req.query.blok ? learn.addVideo(id(req), v) : learn.setVideo(id(req), v); }));
 api.get('/overview', boss, h(async () => ({ ...await core.overview(), setup: await core.setupSteps() })));
 api.post('/approvals/:id', boss, h(async req => ({ message: await mcp.decide(req.user, id(req), req.body.ok === true) })));
 api.get('/team', boss, h(() => learn.team()));

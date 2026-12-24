@@ -8,7 +8,8 @@ import { api } from './api.js';
 import { hooks } from './hooks.js';
 import { mcpRouter } from './mcp.js';
 import { role } from './auth.js';
-import { stream, certificateView } from './learn.js';
+import { certificateView } from './learn.js';
+import * as video from './video.js';
 import { publicDoc } from './docs.js';
 import { tick, deliver, summarize } from './events.js';
 import { coach } from './rop.js';
@@ -32,7 +33,8 @@ export function createApp() {
   app.get('/form.js', cors, (_q, res) => res.sendFile('form.js', { root: PUB }));
   app.use(hooks);
   app.use(mcpRouter());
-  app.get('/video/:token', role('student'), stream);
+  app.get('/video/:token/:file', role('student'), video.serve);
+  app.get('/hls.js', (_q, res) => res.sendFile('hls.light.min.js', { root: path.join(import.meta.dirname, '../node_modules/hls.js/dist'), maxAge: 864e5 }));
   app.get('/api/certificate/:code', async (req, res) => { const c = await certificateView(req.params.code); c ? res.json(c) : res.status(404).json({ error: 'Bunday sertifikat yoʻq' }); });
   app.get('/sertifikat/:code', (_q, res) => res.sendFile('certificate.html', { root: PUB }));
   app.get('/api/doc/:token', async (req, res) => { const d = await publicDoc(req.params.token); res.set('cache-control', 'no-store'); d ? res.json(d) : res.status(404).json({ error: 'Bunday hujjat yoʻq' }); });
@@ -68,7 +70,7 @@ if (process.argv[1] === import.meta.filename) {
   const app = await boot(), port = Number(process.env.PORT) || 3000;
   const srv = app.listen(port, () => console.log('nuvi: http://localhost:' + port));
   const loop = (fn, ms) => { let on = false; const t = setInterval(async () => { if (on) return; on = true; await fn().catch(e => console.error(fn.name, e.message)); on = false; }, ms); t.unref(); };
-  loop(tick, 15000); loop(pollMail, 60000); loop(deliver, 3000); loop(summarize, 20000); loop(coach, 6e4); loop(daily, 6e5);
+  await video.resume(); loop(async function prepare() { while (await video.prepare()); }, 5000); loop(tick, 15000); loop(pollMail, 60000); loop(deliver, 3000); loop(summarize, 20000); loop(coach, 6e4); loop(daily, 6e5);
   loop(async function clean() { await q('delete from sessions where expires_at<now()'); await q('delete from oauth_grants where expires_at<now()'); await q(`delete from notifications where created_at<now()-interval '90 days'`); await sweep(); }, 36e5);
   process.on('SIGTERM', () => { srv.close(() => process.exit(0)); setTimeout(() => srv.closeAllConnections(), 5000).unref(); });
 }

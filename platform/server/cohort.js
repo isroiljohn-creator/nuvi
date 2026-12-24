@@ -44,7 +44,13 @@ export function parseList(text) {
   });
 }
 /** free: pulsiz, hamma dars ochiq (narx 0). Aks holda kurs narxi bilan, CRM kartasi ham ochiladi. */
-export async function enroll(actor, { course_id, group_id = null, text, free = false }) {
+export async function enroll(actor, p) {
+  if (!p.collection_id) return enroll1(actor, p);
+  const c = need(await one('select course_ids from collections where id=$1', [p.collection_id]), 'Toʻplam topilmadi', 404), all = [];
+  for (const course_id of c.course_ids) if (await one('select 1 from courses where id=$1', [course_id])) all.push(await enroll1(actor, { ...p, course_id, group_id: null }));
+  return { added: Math.max(0, ...all.map(r => r.added)), had: Math.min(...all.map(r => r.had)), bad: all[0]?.bad || [] };
+}
+async function enroll1(actor, { course_id, group_id = null, text, free = false }) {
   if (group_id) { const g = await group(group_id); course_id = g.course_id; }
   const c = need(await one('select id,title,price from courses where id=$1', [course_id]), 'Kursni tanlang'), rows = parseList(text);
   if (!rows.length || rows.length > 1000) throw new Err('1 dan 1 000 gacha qator boʻlsin');
@@ -120,8 +126,8 @@ export async function lessonReminders() {
     if (!soon && m.starts_at - Date.now() < 72e5) continue; // kech qoʻshilgan dars: faqat 10 daqiqa qolgandagi xabar boradi
     await notify(m.user_id, { kind: 'meeting', title: soon ? `10 daqiqadan keyin dars: ${m.title}` : `Ertaga dars: ${m.title}`, body: `${t.slice(8, 10)}.${t.slice(5, 7)}, soat ${t.slice(11, 16)}${m.url ? '\n' + m.url : ''}`, link: 'darslar', key: `meet${soon ? '10' : '1d'}:${m.id}:${+m.starts_at}` });
   }
-  for (const h of await q(`select p.user_id,l.id,l.title from progress p join lessons l on l.id=p.lesson_id and l.published and l.task<>'' and l.task_days>0 left join submissions s on s.user_id=p.user_id and s.lesson_id=l.id
-    where s.id is null and p.done_at+l.task_days*interval '1 day' between now() and now()+interval '1 day'`)) await notify(h.user_id, { kind: 'remind', title: 'Vazifa muddati ertaga tugaydi', body: h.title, link: 'vazifalar/' + h.id, key: 'hwdue' + h.id });
+  for (const h of await q(`select p.user_id,l.id,l.title from progress p join lessons l on l.id=p.lesson_id and l.published and l.task<>'' and (l.task_days>0 or l.task_due is not null) left join submissions s on s.user_id=p.user_id and s.lesson_id=l.id
+    where s.id is null and coalesce(l.task_due,p.done_at+l.task_days*interval '1 day') between now() and now()+interval '1 day'`)) await notify(h.user_id, { kind: 'remind', title: 'Vazifa muddati ertaga tugaydi', body: h.title, link: 'vazifalar/' + h.id, key: 'hwdue' + h.id });
 }
 /** Oʻquvchi bosh sahifasi uchun: yaqin darslar va eʼlonlar. */
 export async function forStudent(user, course_id) {

@@ -294,7 +294,7 @@ export async function callResult(actor, id, { result, seconds = 0 }) {
 
 /* ---------- Toʻlov va ruxsat ---------- */
 export const courseLessons = async (course_id, all = false) => {
-  const r = await q(`select l.*, m.title module_title, dense_rank() over(order by m.position,m.id)-1 module from lessons l join modules m on m.id=l.module_id
+  const r = await q(`select l.*, m.title module_title, m.opens_at, m.bonus, dense_rank() over(order by m.position,m.id)-1 module from lessons l join modules m on m.id=l.module_id
     where m.course_id=$1 and (l.published or $2) order by m.position,m.id,l.position,l.id`, [course_id, all]);
   return r;
 };

@@ -39,7 +39,7 @@ Kirgach, Sozlamalar → Ulanishlar boʻlimidan Telegram botni ulang. Keyingi kod
 - `server/docs.js`: shartnoma va hisob shablonlari, `/hujjat/:token` sahifasi.
 - Rollar: `founder`, `head` (sotuv rahbari: hamma lid, toʻlov, hisobot; sozlama yoʻq), `seller`, `curator`, `student`.
 - `server/mcp.js`: Claude va ChatGPT uchun MCP (OAuth). Manzil: `PUBLIC_URL/mcp`.
-- `public/`: interfeys. `guruh.js` Academy, `ish.js` CRM qoʻshimchalari.
+- `public/`: interfeys. `guruh.js` va `dars.js` Academy, `ru.js` oʻquvchi ekranlarining ruschasi, `ish.js` CRM qoʻshimchalari.
 
 Tashqi dastur (masalan, Telegram bot) uchun: `GET /api/v1/groups` va `/api/v1/groups/:id`, kalit bilan (Sozlamalar → API). Guruh oʻquvchilari, telefonlari, vazifa qarzi va dars jadvali qaytadi.
 
@@ -78,4 +78,4 @@ npm test
 
 `TEST_DATABASE_URL` baza yarata oladigan foydalanuvchi bilan boʻlsin. Brauzer testlari uchun `CHROME` yoʻlini bering, boʻlmasa oʻtkazib yuboriladi.
 
-Videolar `UPLOAD_DIR`da turadi, u doimiy diskka ulangan boʻlishi shart.
+Videolar `UPLOAD_DIR`da turadi, u doimiy diskka ulangan boʻlishi shart. Yuklangan MP4 ni `server/video.js` ffmpeg bilan shifrlangan boʻlaklarga (HLS, AES-128) boʻladi, bitta video diskda ikki barobar joy oladi. Asl fayl hech qaysi manzildan berilmaydi. `APP_SECRET` almashsa, `UPLOAD_DIR/hls` ni oʻchirib, serverni qayta ishga tushiring: kalit undan chiqadi.

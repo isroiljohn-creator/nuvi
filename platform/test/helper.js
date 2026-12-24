@@ -30,7 +30,7 @@ export async function start(name) {
     };
     if (phone) { const c = await call('POST', '/api/login/start', { phone }); const v = await call('POST', '/api/login/verify', { phone, code: c.d.code }); if (v.s !== 200) throw new Error('login ' + JSON.stringify([c, v])); }
     const file = (name, data, type = '') => { const d = new FormData(); d.append('file', new Blob([data], { type }), name); return call('POST', '/api/files', d); };
-    return { file, get: (p, h) => call('GET', p, undefined, h), post: (p, b = {}, h) => call('POST', p, b, h), patch: (p, b) => call('PATCH', p, b), put: (p, b = {}) => call('PUT', p, b), del: p => call('DELETE', p) };
+    return { file, raw: (p, h = {}) => fetch(base + p, { headers: { cookie, ...h } }), get: (p, h) => call('GET', p, undefined, h), post: (p, b = {}, h) => call('POST', p, b, h), patch: (p, b) => call('PATCH', p, b), put: (p, b = {}) => call('PUT', p, b), del: p => call('DELETE', p) };
   };
   /** Kurs: 3 modul x 2 dars, 3 000 000 soʻm. */
   const course = async f => {
@@ -38,5 +38,6 @@ export async function start(name) {
     for (let i = 0; i < 3; i++) { const mo = (await f.post('/api/modules', { course_id: c, title: 'M' + i })).d.id; for (let j = 0; j < 2; j++) lessons.push((await f.post('/api/lessons', { module_id: mo, title: `D${i}${j}`, minutes: 5, published: true, notes: 'Konspekt', task: j ? 'Yozing' : '', quiz: j ? null : { q: 'Qaysi?', options: ['a', 'b'], answer: 1 } })).d.id); }
     return { c, lessons };
   };
-  return { base, mock: m, as, sent, reply, course, q: dbm.q, one: dbm.one, stop: async () => { srv.closeAllConnections(); srv.close(); mock.closeAllConnections(); mock.close(); await dbm.pool.end(); fs.rmSync(process.env.UPLOAD_DIR, { recursive: true, force: true }); } };
+  const ready = async id => { const { prepare } = await import('../server/video.js'); for (let i = 0; i < 40; i++) { await prepare(); const v = await dbm.one('select state from videos where id=$1', [id]); if (v?.state === 'ready') return; if (v?.state === 'bad') throw new Error('video ochilmadi'); await new Promise(r => setTimeout(r, 200)); } throw new Error('video tayyor boʻlmadi'); };
+  return { ready, base, mock: m, as, sent, reply, course, q: dbm.q, one: dbm.one, stop: async () => { srv.closeAllConnections(); srv.close(); mock.closeAllConnections(); mock.close(); await dbm.pool.end(); fs.rmSync(process.env.UPLOAD_DIR, { recursive: true, force: true }); } };
 }

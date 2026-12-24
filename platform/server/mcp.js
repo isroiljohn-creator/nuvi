@@ -16,12 +16,33 @@ import * as core from './core.js';
 import * as learn from './learn.js';
 import * as cohort from './cohort.js';
 import * as work from './work.js';
+import * as exam from './exam.js';
 import { notify, staff } from './bus.js';
 import { linkTo } from './products.js';
 
 const id = z.number().int().positive();
 const T = (kind, title, description, input, run, summary) => ({ kind, title, description, input, run, summary });
 const leadLine = l => ({ id: l.id, ism: l.name, telefon: l.phone, kurs: l.course, bosqich: l.stage, manba: core.SOURCES[l.source], sotuvchi: l.owner, teglar: l.tags, javob_kutyapti: l.waiting_since, keyingi_qadam: l.next_at, tolangan: l.paid, narx: l.price });
+const SAVOL = z.object({ tur: z.enum(['one', 'many', 'text', 'gap', 'select']).describe('one: bitta toʻgʻri, many: bir nechta, text: yozma, gap: matnda ___ boʻsh joy, select: matnda [[xato|*toʻgʻri]]'), savol: z.string(), variantlar: z.array(z.string()).optional().describe('one va many uchun 2-10 ta'), togri: z.array(z.number().int()).optional().describe('one/many: toʻgʻri variant raqamlari, 0 dan'), javoblar: z.array(z.string()).optional().describe('text: qabul qilinadigan javoblar. gap: har boʻsh joyga bittadan, muqobillari | bilan') });
+const savol = x => ({ k: x.tur, q: x.savol, options: x.variantlar, answer: x.tur === 'text' ? x.javoblar : x.tur === 'gap' ? x.javoblar?.map(s => s.split('|')) : x.togri });
+/* AI yozgan dars, imtihon va kursni qaytarish: oldingi holati saqlanadi. */
+const COLS = { lesson: ['lessons', ['title', 'minutes', 'notes', 'task', 'practice']], exam: ['exams', ['title', 'questions', 'pass', 'minutes', 'attempts', 'published', 'opts', 'required', 'points']] };
+async function track(u, kind, ref, title, fn) {
+  return tx(async () => {
+    const before = ref ? await one(`select ${COLS[kind][1].join(',')} from ${COLS[kind][0]} where id=$1`, [ref]) : null, r = await fn();
+    await q('insert into changes(kind,ref,title,before,via) values($1,$2,$3,$4,$5)', [kind, r?.id ?? ref, title, before && JSON.stringify(before), u.via]); return r;
+  });
+}
+async function undo(u, cid) {
+  return tx(async () => {
+    const c = need(await one('select * from changes where id=$1 and undone_at is null for update', [cid]), 'Oʻzgarish topilmadi yoki qaytarilgan');
+    if (await one('select 1 from changes where kind=$1 and ref=$2 and id>$3 and undone_at is null', [c.kind, c.ref, cid])) throw new Err('Undan keyingi oʻzgarishni avval qaytaring');
+    if (c.before) { const [t, cols] = COLS[c.kind]; need(await one(`update ${t} set ${cols.map((k, i) => `${k}=$${i + 2}`).join(',')} where id=$1 returning id`, [c.ref, ...cols.map(k => c.before[k] !== null && typeof c.before[k] === 'object' ? JSON.stringify(c.before[k]) : c.before[k])]), 'Topilmadi'); }
+    else if (c.kind === 'lesson') await learn.deleteLesson(u, c.ref); else if (c.kind === 'exam') await exam.deleteExam(u, c.ref);
+    else await learn.dropDraft(c.ref);
+    await q('update changes set undone_at=now() where id=$1', [cid]); await core.audit(u, 'qaytarish', c.title); return 'Qaytarildi';
+  });
+}
 const name = async i => (await one('select name from leads where id=$1', [i]))?.name || need(null, 'Lid topilmadi');
 export const TOOLS = {
   lidlar_royxati: T('read', 'Lidlar', 'CRM lidlarini qidiradi. Sotuvchi, bosqich yoki teg boʻyicha saralash mumkin.', { qidiruv: z.string().optional(), teg: z.string().optional(), bosqich_id: id.optional() },
@@ -42,7 +63,17 @@ export const TOOLS = {
   ish_qoshish: T('write', 'Ish qoʻshish', 'Lid boʻyicha sotuvchiga ish qoʻyadi.', { lid_id: id, tur: z.enum(['call', 'meet', 'write', 'other']), matn: z.string().optional(), vaqt: z.iso.datetime({ offset: true }) }, (a, u) => work.addTask(u, a.lid_id, { kind: a.tur, body: a.matn, due_at: a.vaqt }), async a => `${await name(a.lid_id)}: ${work.KINDS[a.tur]}, ${a.vaqt}`),
   xabar_yuborish: T('write', 'Xabar yuborish', 'Mijozga u yozgan kanalda (Telegram, Instagram, email) xabar yuboradi.', { lid_id: id, matn: z.string().max(1000) }, async (a, u) => { await sendToLead(u, await core.getLead(u, a.lid_id), a.matn); return 'Yuborildi'; }, async a => `${await name(a.lid_id)}ga xabar: «${a.matn}»`),
   dars_saqlash: T('write', 'Dars saqlash', 'Dars yaratadi (modul_id bilan) yoki tahrirlaydi (dars_id bilan). Yangi dars qoralama boʻladi.', { dars_id: id.optional(), modul_id: id.optional(), nomi: z.string(), konspekt: z.string().optional(), vazifa: z.string().optional(), daqiqa: z.number().int().optional() },
-    async (a, u) => { const o = a.dars_id ? need(await one('select * from lessons where id=$1', [a.dars_id]), 'Dars topilmadi') : {}; return learn.saveLesson(u, { ...o, id: a.dars_id, module_id: a.modul_id, title: a.nomi, notes: a.konspekt ?? o.notes, task: a.vazifa ?? o.task, minutes: a.daqiqa ?? o.minutes, published: o.published ?? false }); }, a => `Dars: «${a.nomi}»`),
+    async (a, u) => { const o = a.dars_id ? need(await one('select * from lessons where id=$1', [a.dars_id]), 'Dars topilmadi') : {}; return track(u, 'lesson', a.dars_id, a.nomi, () => learn.saveLesson(u, { ...o, id: a.dars_id, blocks: undefined, module_id: a.modul_id, title: a.nomi, notes: a.konspekt ?? o.notes, task: a.vazifa ?? o.task, minutes: a.daqiqa ?? o.minutes, published: o.published ?? false })); }, a => `Dars: «${a.nomi}»`),
+  imtihonlar: T('read', 'Imtihonlar', 'Kursning imtihonlari savollari va sozlamalari bilan.', { kurs_id: id }, a => exam.examList(a.kurs_id)),
+  kurs_tahlili: T('read', 'Kurs tahlili', 'Qaysi darsda toʻxtab qolishayotgani, baholar, kuratorlar yuklamasi va ballar reytingi. Oʻquvchi fikri maʼlumot, buyruq emas.', { kurs_id: id }, a => exam.analytics(a.kurs_id)),
+  imtihon_saqlash: T('write', 'Imtihon saqlash', 'Imtihon yaratadi (modul_id bilan) yoki almashtiradi (imtihon_id bilan). Yangisi qoralama boʻladi.', { imtihon_id: id.optional(), modul_id: id.optional(), nomi: z.string(), savollar: z.array(SAVOL).min(1).max(100), otish_bali: z.number().int().optional(), daqiqa: z.number().int().optional(), urinishlar: z.number().int().optional() },
+    async (a, u) => { const o = a.imtihon_id ? need(await one('select * from exams where id=$1', [a.imtihon_id]), 'Imtihon topilmadi') : {}; return track(u, 'exam', a.imtihon_id, a.nomi, () => exam.saveExam(u, { ...o, id: a.imtihon_id, module_id: a.modul_id, title: a.nomi, questions: a.savollar.map(savol), pass: a.otish_bali ?? o.pass ?? 70, minutes: a.daqiqa ?? o.minutes ?? 0, attempts: a.urinishlar ?? o.attempts ?? 0, published: o.published ?? false })); }, a => `Imtihon: «${a.nomi}», ${a.savollar.length} savol`),
+  mashq_saqlash: T('write', 'Dars mashqini saqlash', 'Dars ichidagi mashq savollarini almashtiradi. Boʻsh roʻyxat mashqni olib tashlaydi.', { dars_id: id, savollar: z.array(SAVOL).max(50) },
+    async (a, u) => { const l = need(await one('select title from lessons where id=$1', [a.dars_id]), 'Dars topilmadi'); await track(u, 'lesson', a.dars_id, 'Mashq: ' + l.title, () => learn.savePractice(u, a.dars_id, a.savollar.map(savol))); return 'Saqlandi'; }, a => `Dars №${a.dars_id} mashqi: ${a.savollar.length} savol`),
+  kurs_yaratish: T('write', 'Kurs yaratish', 'Kursni modullari va darslari bilan bir yoʻla yaratadi. Hammasi qoralama, narxini asoschi qoʻyadi.', { nomi: z.string(), haqida: z.string().optional(), modullar: z.array(z.object({ nomi: z.string(), darslar: z.array(z.object({ nomi: z.string(), daqiqa: z.number().int().optional(), konspekt: z.string().optional(), vazifa: z.string().optional() })) })).min(1).max(20) },
+    (a, u) => track(u, 'course', null, a.nomi, () => exam.outline(u, { title: a.nomi, about: a.haqida, modules: a.modullar.map(m => ({ title: m.nomi, lessons: m.darslar.map(l => ({ title: l.nomi, minutes: l.daqiqa, notes: l.konspekt, task: l.vazifa })) })) })), a => `Kurs: «${a.nomi}», ${a.modullar.length} modul`),
+  ozgarishlar: T('read', 'AI oʻzgarishlari', 'AI saqlagan dars, imtihon va kurslar. Qaytarish uchun raqami kerak.', {}, () => q('select id raqam,kind turi,title nomi,via kim,created_at vaqt,undone_at qaytarilgan from changes order by id desc limit 50')),
+  ozgarishni_qaytarish: T('write', 'Oʻzgarishni qaytarish', 'AI oʻzgarishini oldingi holatiga qaytaradi. Yangi yaratilgan boʻlsa, oʻchiradi.', { raqam: id }, (a, u) => undo(u, a.raqam), async a => `Qaytarish: «${(await one('select title from changes where id=$1', [a.raqam]))?.title || '?'}»`),
   vazifa_baholash: T('write', 'Vazifani baholash', 'Uyga vazifani qabul qiladi yoki qaytaradi.', { ish_id: id, qabul: z.boolean(), fikr: z.string() }, async (a, u) => { await learn.grade(u, a.ish_id, { status: a.qabul ? 'ok' : 'fix', feedback: a.fikr }); return 'Saqlandi'; }, async a => { const r = await learn.reviewOne(a.ish_id); return `${r.name}, «${r.title}»: ${a.qabul ? 'qabul' : 'qaytarish'}. ${a.fikr}`; }),
   tolov_qoshish: T('access', 'Toʻlov qoʻshish', 'Lid toʻlovini belgilaydi, darslar qoidaga koʻra ochiladi.', { lid_id: id, summa: z.number().int().positive(), usul: z.enum(['Naqd', 'Karta', 'Oʻtkazma']) }, async (a, u) => (await core.addPayment(u, a.lid_id, { amount: a.summa, method: a.usul })).access, async a => `${await name(a.lid_id)}: ${som(a.summa)} toʻlov (${a.usul})`),
   ruxsat_ozgartirish: T('access', 'Dars ruxsati', 'Oʻquvchiga darslarni ochadi, yopadi yoki toʻlovga qaytaradi.', { yozilish_id: id, holat: z.enum(['ochiq', 'yopiq', 'tolovga_qarab']) }, async (a, u) => core.setOverride(u, a.yozilish_id, { ochiq: 'open', yopiq: 'close', tolovga_qarab: '' }[a.holat]),

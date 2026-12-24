@@ -166,7 +166,22 @@ update leads set owner_at=created_at;
 create function lead_owner_at() returns trigger language plpgsql as $f$ begin new.owner_at=now(); return new; end $f$;
 create trigger lead_owner_at before update of owner_id on leads for each row when (old.owner_id is distinct from new.owner_id) execute function lead_owner_at();
 create table coach(user_id int not null references users on delete cascade, week date not null, data jsonb, tries int not null default 0, at timestamptz not null default now(), primary key(user_id,week));
-`,`alter table pipelines add archived boolean not null default false;`];
+`,`alter table pipelines add archived boolean not null default false;`,`
+create table videos(id text primary key, lesson_id int references lessons on delete set null, state text not null default 'new' check(state in ('new','work','ready','bad')), seconds int not null default 0, error text, created_at timestamptz not null default now());
+insert into videos(id,lesson_id) select video->>'id',id from lessons where video->>'provider'='file';
+alter table play_sessions add video text;
+alter table courses add seq boolean not null default false, add free boolean not null default false, add category text not null default '';
+alter table modules add opens_at timestamptz, add bonus boolean not null default false;
+alter table lessons add blocks jsonb not null default '[]', add practice jsonb not null default '[]', add points int not null default 20 check(points between 0 and 1000), add task_points int not null default 50 check(task_points between 0 and 1000), add task_due timestamptz;
+alter table exams add opts jsonb not null default '{}', add required boolean not null default true, add points int not null default 50 check(points between 0 and 1000);
+alter table tries add counted boolean not null default true;
+alter table surveys add required boolean not null default false;
+alter table files add exam_id int references exams on delete set null;
+alter table submissions add reviewed_at timestamptz;
+alter table ratings add reply text not null default '';
+create table changes(id serial primary key, kind text not null check(kind in ('lesson','exam','course')), ref int not null, title text not null, before jsonb, via text not null, created_at timestamptz not null default now(), undone_at timestamptz);
+create table collections(id serial primary key, title text not null, course_ids int[] not null default '{}', created_at timestamptz not null default now());
+`];
 
 export async function migrate() {
   await tx(async () => {

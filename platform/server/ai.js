@@ -12,11 +12,11 @@ async function client() {
   return cached.api;
 }
 export const aiOn = async () => !!(await config('ai'));
-async function ask(schema, system, messages, effort = 'low') {
+async function ask(schema, system, messages, effort = 'low', max_tokens = 8000) {
   const api = await client(); if (!api) throw new Err('AI ulanmagan', 503);
   try {
     const r = await api.beta.messages.parse({
-      model: MODEL, max_tokens: 8000, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages,
+      model: MODEL, max_tokens, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages,
       output_config: { effort, format: betaZodOutputFormat(schema) }, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
     });
     if (r.stop_reason !== 'end_turn' || !r.parsed_output) throw new Error('stop: ' + r.stop_reason);
@@ -60,3 +60,14 @@ export const coach = ({ name, script, text }) => ask(
   `Siz sotuv boʻlimi rahbarisiz. ${name} ismli sotuvchining oʻtgan haftadagi suhbatlarini tahlil qilasiz. ${STYLE} Hurmat bilan, aniq yozing. Faqat suhbatlarda bir necha marta takrorlangan yoki sotuvni toʻxtatgan xatolarni ayting. Kursning narxi, chegirma yoki shartini toʻqimang.
 <skript>\n${script.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n</skript>`,
   [{ role: 'user', content: text }], 'medium');
+
+/** Dars konspektidan savollar qoralamasi. Asoschi koʻrib, oʻzi saqlaydi. */
+export const draftTest = ({ title, lessons, n }) => ask(
+  z.object({ questions: z.array(z.object({ k: z.enum(['one', 'many', 'text', 'gap']), q: z.string().describe('gap turida boʻsh joy ___ bilan'), options: z.array(z.string()).describe('one va many uchun 4 ta variant, boshqasida boʻsh'), correct: z.array(z.number().int()).describe('toʻgʻri variantlar raqami, 0 dan. one va many uchun'), accept: z.array(z.string()).describe('text: qabul qilinadigan javoblar. gap: har ___ uchun tartib bilan bittadan javob') })) }),
+  `Siz nuvi akademiyasi uchun test tuzasiz. ${STYLE} Faqat berilgan darslarga tayaning, ularda yoʻq narsani soʻramang. Savollar tushunishni tekshirsin, yodlashni emas. Notoʻgʻri variantlar ishonarli boʻlsin. Koʻpi «one» turida boʻlsin.`,
+  [{ role: 'user', content: `Mavzu: ${title}\nSavollar soni: ${n}\n${lessons.map(l => `<dars nomi="${l.title}">\n${l.notes.slice(0, 12000)}\n</dars>`).join('\n')}` }], 'medium', 16000);
+/** Kurs qoralamasi: modullar, darslar, konspekt va vazifa. */
+export const draftCourse = ({ topic, who, n }) => ask(
+  z.object({ title: z.string(), about: z.string(), modules: z.array(z.object({ title: z.string(), lessons: z.array(z.object({ title: z.string(), minutes: z.number().int(), notes: z.string().describe('Dars konspekti: markdown, 5-10 gap'), task: z.string().describe('Bitta aniq uyga vazifa') })) })) }),
+  `Siz nuvi akademiyasi metodistisiz: amaliy onlayn kurs rejasini tuzasiz. ${STYLE} Har dars bitta natija bersin, oddiydan murakkabga yuring.`,
+  [{ role: 'user', content: `Kurs mavzusi: ${topic}\nKimlar uchun: ${who || 'boshlovchilar'}\nDarslar soni: ${n}` }], 'medium', 32000);

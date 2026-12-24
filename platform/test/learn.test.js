@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import test, { before, after } from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'; import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 process.env.UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'nuvi'));
@@ -17,9 +18,16 @@ test('dars, savol, ball faqat bir marta', async () => {
   assert.equal((await u.post(`/api/lessons/${c.lessons[0]}/quiz`, { choice: 0 })).d.ok, false); assert.equal((await u.post(`/api/lessons/${c.lessons[0]}/quiz`, { choice: 1 })).d.points, 0);
   assert.equal((await u.get('/api/ranking')).d.top[0].xp, 20);
 });
-test('video: faqat oʻz sessiyasida, ikkinchi qurilma birinchisini toʻxtatadi', async () => {
-  const id = c.lessons[0], file = crypto.randomUUID() + '.mp4'; fs.writeFileSync(path.join(process.env.UPLOAD_DIR, file), Buffer.alloc(1000, 1)); await (await import('../server/learn.js')).setVideo(id, file);
-  const p = (await u.post(`/api/lessons/${id}/play`)).d, r = await u.get(p.src, { range: 'bytes=0-9' }); assert.equal(r.s, 206); assert.equal(r.h.get('cache-control'), 'private, no-store');
+test('video: shifrlangan, faqat oʻz sessiyasida, ikkinchi qurilma birinchisini toʻxtatadi', async () => {
+  const id = c.lessons[0], file = crypto.randomUUID() + '.mp4', vid = await import('../server/video.js'), P = path.join(process.env.UPLOAD_DIR, file);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=d=14:s=320x180:r=10', '-f', 'lavfi', '-i', 'sine=d=14', '-c:v', 'libx264', '-g', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', P]); await (await import('../server/learn.js')).setVideo(id, file);
+  assert.equal((await u.post(`/api/lessons/${id}/play`)).s, 503, 'tayyor boʻlmagan video'); await vid.prepare(); await t.ready(file);
+  const p = (await u.post(`/api/lessons/${id}/play`)).d, raw = async (n, h = {}) => { const r = await u.raw(p.src + n, h); return { s: r.status, h: r.headers, b: Buffer.from(await r.arrayBuffer()) }; }, r = await raw('i.m3u8'); assert.equal(r.s, 200); assert.equal(r.h.get('cache-control'), 'private, no-store'); assert.match(r.b.toString(), /AES-128,URI="k"/);
+  // Boʻlak shifrlangan: MPEG-TS belgisi (0x47) faqat niqobi yechilgan kalit bilan chiqadi
+  const seg = (await raw('0000.ts')).b, k = (await raw('k')).b, mask = crypto.createHash('sha256').update('nuvi:' + p.token).digest();
+  const dec = key => { const d = crypto.createDecipheriv('aes-128-cbc', key, Buffer.alloc(16)); d.setAutoPadding(false); return d.update(seg); }; assert.notEqual(dec(k)[0], 0x47, 'kalit ochiq bormaydi'); const o = dec(Buffer.from(k.map((b, i) => b ^ mask[i]))); assert.equal(o[0], 0x47); assert.equal(o[188], 0x47);
+  assert.equal((await raw('k?n')).s, 403); assert.equal((await raw(file)).s, 404, 'asl MP4 berilmaydi'); assert.equal((await raw('i.m3u8', { 'sec-fetch-dest': 'document' })).s, 403);
+  let stop = false; for (let i = 0; i < 60 && !stop; i++) stop = (await raw('0001.ts')).s === 429; assert.ok(stop, 'ketma-ket yuklab olish toʻxtaydi'); p.src += 'i.m3u8';
   assert.equal((await (await t.as()).get(p.src)).s, 401); assert.equal((await f.get(p.src)).s, 403);
   const u2 = await t.as('905551234'); assert.equal((await u2.get(p.src)).s, 403, 'havola boshqa qurilmada ishlamaydi');
   assert.equal((await u.post('/api/play/ping', { token: p.token })).d.ok, true); await u2.post(`/api/lessons/${id}/play`); assert.equal((await u.post('/api/play/ping', { token: p.token })).d.ok, false); assert.equal((await u.get(p.src)).s, 403);
