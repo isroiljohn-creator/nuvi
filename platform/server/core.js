@@ -530,6 +530,6 @@ export async function searchAll(actor, s) {
 export async function setupSteps() {
   const h = async (t, sql) => ({ ...t, done: !!await one(sql) });
   return [await h({ t: 'Kurs va dars qoʻshing', h: 'kurslar' }, 'select 1 from lessons where published limit 1'), await h({ t: 'Sotuvchi yoki kurator qoʻshing', h: 'jamoa' }, `select 1 from users where role in ('seller','curator') and active limit 1`),
-    await h({ t: 'Telegram botni ulang', h: 'sozlama/ulanish' }, `select 1 from integrations where key='tg'`), await h({ t: 'Lid manbasini ulang: Instagram yoki sayt', h: 'sozlama/ulanish' }, `select 1 from integrations where key in ('ig','web','meta') limit 1`),
+    { t: 'Telegram botni ulang', h: 'sozlama/ulanish', done: !!process.env.TG_RELAY_KEY || !!await one(`select 1 from integrations where key='tg'`) }, await h({ t: 'Lid manbasini ulang: Instagram yoki sayt', h: 'sozlama/ulanish' }, `select 1 from integrations where key in ('ig','web','meta') limit 1`),
     await h({ t: 'Onlayn toʻlovni ulang: Payme, Click yoki Uzum', h: 'sozlama/ulanish' }, `select 1 from integrations where key in ('payme','click','uzum') limit 1`), await h({ t: 'Oylik reja qoʻying', h: 'sozlama/reja' }, `select 1 from settings where key='plan' and (value->>'month')::bigint>0`)];
 }

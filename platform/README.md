@@ -53,6 +53,12 @@ Tashqi dastur (masalan, Telegram bot) uchun: `GET /api/v1/groups` va `/api/v1/gr
 - Shu diskning oʻzi yoʻqolishidan faqat tashqi xotira (S3, Cloudflare R2) saqlaydi: Sozlamalar → Ulanishlar. Baza, video va fayllar u yerga boradi.
 - Tiklash: `node server/restore.js nuvi-....gz --ustidan`. `APP_SECRET` avvalgisi boʻlsin, aks holda ulanishlar qaytadan kiritiladi. Tashqi xotiradagi `video/*` ni `UPLOAD_DIR` ga, `fayl/*` ni `UPLOAD_DIR/files` ga qaytaring. Hamma qaytadan kiradi.
 
+## Umumiy Telegram bot (@nuvi_ai)
+
+Bot boshqa dasturda (`nuvi-oquvchi`) ishlaydi, tokeni oʻsha yerda qoladi. Bu yerda `TG_RELAY_URL`, `TG_RELAY_KEY`, `TG_RELAY_BOT` beriladi.
+- Biz → bot: `POST {TG_RELAY_URL}/nuvi/sendMessage`, sarlavha `x-nuvi-key`, tana Telegramning `sendMessage` parametrlari.
+- Bot → biz: `/start kirish` va shundan keyin yuborilgan kontakt `POST /hooks/telegram` ga oʻtadi, sarlavha `x-telegram-bot-api-secret-token` (oʻsha kalit).
+
 ## Uzum Bank
 
 Rasmiy hujjat ochilmagan muhitda, ochiq kutubxonalardagi tavsif boʻyicha yozilgan. Haqiqiy pul olishdan oldin Uzumning sinov hisobida beshta soʻrovni (`check, create, confirm, reverse, status`) va toʻlov havolasidagi `account` parametrini tekshiring.

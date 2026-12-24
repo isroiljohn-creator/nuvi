@@ -20,9 +20,12 @@ export const SERVICES = {
   ai: { name: 'AI ustoz (Claude)', fields: [F('key', 'Claude API kaliti')] },
 };
 export const base = () => (process.env.PUBLIC_URL || 'http://localhost:' + (process.env.PORT || 3000)).replace(/\/$/, '');
+/** Umumiy bot: boshqa dasturda ishlab turgan bot. Tokeni va xabarlari oʻzida qoladi, u bizga faqat kirish raqamini uzatadi va biz bergan matnni yuboradi. */
+export const relay = () => process.env.TG_RELAY_URL && process.env.TG_RELAY_KEY ? { token: 'relay', shared: true, hook: process.env.TG_RELAY_KEY, username: process.env.TG_RELAY_BOT || 'nuvi_ai' } : null;
 export async function config(key) {
   const r = await one('select config from integrations where key=$1', [key]);
   if (r) return open(r.config);
+  if (key === 'tg') return relay();
   if (key === 'ai' && process.env.ANTHROPIC_API_KEY) return { key: process.env.ANTHROPIC_API_KEY };
   return null;
 }
@@ -36,7 +39,8 @@ export async function http(url, { json, form, data, headers = {}, method, timeou
 export const markOk = key => q('update integrations set last_error=null, error_at=null where key=$1 and last_error is not null', [key]);
 export const markBad = (key, e) => q('update integrations set last_error=$2, error_at=now() where key=$1', [key, String(e?.detail?.description || e?.detail?.error?.message || e?.message || e).slice(0, 200)]);
 const TG = () => process.env.TELEGRAM_API || 'https://api.telegram.org';
-export const telegram = (tok, method, json) => http(`${TG()}/bot${tok}/${method}`, json instanceof FormData ? { data: json, timeout: 60000 } : { json });
+const viaRelay = (method, json) => { if (method !== 'sendMessage' || json instanceof FormData) throw new Err('Bu bot orqali faqat matn yuboriladi'); return http(`${process.env.TG_RELAY_URL.replace(/\/$/, '')}/nuvi/sendMessage`, { json, headers: { 'x-nuvi-key': process.env.TG_RELAY_KEY } }); };
+export const telegram = async (tok, method, json) => tok === 'relay' ? viaRelay(method, json) : http(`${TG()}/bot${tok}/${method}`, json instanceof FormData ? { data: json, timeout: 60000 } : { json });
 export const telegramFile = async (tok, file_id) => `${TG()}/file/bot${tok}/${(await telegram(tok, 'getFile', { file_id })).result.file_path}`;
 
 export async function list() {
@@ -48,6 +52,7 @@ export async function list() {
     const bad = rows.find(r => r.key === key); if (bad?.last_error) Object.assign(o, { error: bad.last_error, error_at: bad.error_at });
     if (c && s.verify) o.verify = c.verify;
     if (c && key === 'tg') o.bot = c.username;
+    if (!c && key === 'tg' && relay()) Object.assign(o, { on: true, shared: true, bot: relay().username });
     if (c && key === 'web') o.code = `<script src="${base()}/form.js" data-key="${c.key}"></script>`;
     return o;
   });

@@ -11,7 +11,7 @@ import fsp from 'node:fs/promises';
 import { inbound, setPhone, settle, refund, advance, createLead } from './core.js';
 import { sendMail } from './mail.js';
 import { notify, push } from './bus.js';
-import { sendCode } from './auth.js';
+import { sendCode, issueCode } from './auth.js';
 
 export const hooks = Router();
 const raw = express.json({ limit: '1mb', verify: (req, _r, buf) => { req.raw = buf; } });
@@ -21,7 +21,7 @@ hooks.post('/hooks/telegram', raw, async (req, res) => {
   const c = await config('tg');
   if (!c || !same(req.get('x-telegram-bot-api-secret-token') || '', c.hook)) return res.sendStatus(403);
   const m = req.body?.message;
-  if (m?.chat?.type === 'private') await onTelegram(c, m);
+  if (m?.chat?.type === 'private' && (!c.shared || m.contact || /^\/start kirish/.test(m.text || ''))) await onTelegram(c, m);
   res.sendStatus(200);
 });
 const say = (c, chat_id, text, extra = {}) => telegram(c.token, 'sendMessage', { chat_id, text, ...extra });
@@ -32,6 +32,10 @@ async function onTelegram(c, m) {
     if (m.contact.user_id !== m.from.id) return say(c, chat, 'Faqat oʻz raqamingizni yuboring.');
     const ph = phone(m.contact.phone_number);
     const u = await one('update users set telegram_id=$2 where phone=$1 and active returning *', [ph, m.chat.id]);
+    if (c.shared) { // umumiy bot: faqat kirish. Lid va suhbatga tegmaymiz
+      if (!u) return say(c, chat, 'Bu raqam nuvi’da roʻyxatda yoʻq. Menejeringizga yozing.', { reply_markup: { remove_keyboard: true } });
+      return telegram(c.token, 'sendMessage', { chat_id: chat, text: `Kirish kodi: ${await issueCode(u.phone)}\n10 daqiqa ishlaydi. Hech kimga bermang.`, reply_markup: { remove_keyboard: true } });
+    }
     const ch = await one(`select lead_id from lead_channels where channel='tg' and external_id=$1`, [chat]);
     if (ch) await setPhone(ch.lead_id, ph).catch(e => console.error('setPhone', e.message));
     else if (!u || u.role === 'student') {

@@ -10,17 +10,21 @@ export async function issueCode(ph) {
   await q(`insert into login_codes values($1,$2,now()+interval '10 minutes',0) on conflict(phone) do update set code_hash=$2, expires_at=excluded.expires_at, tries=0`, [ph, hash(ph + code)]);
   return code;
 }
+const toLog = async ph => { console.log(`Asoschining kirish kodi: ${await issueCode(ph)} (10 daqiqa ishlaydi)`); return { sent: 'log' }; };
 export async function startLogin(raw, product = null) {
   const ph = phone(raw);
   const u = need(await one('select * from users where phone=$1 and active', [ph]), 'Bu raqam roʻyxatda yoʻq', 404);
   allow(product, u.role);
   if (process.env.DEV_LOGIN === '1') return { sent: 'dev', code: await issueCode(ph) };
   const tg = await config('tg');
-  if (tg && u.telegram_id) { await sendCode(tg, u); return { sent: 'telegram' }; }
+  if (tg && u.telegram_id) {
+    try { await sendCode(tg, u); return { sent: 'telegram' }; }
+    catch (e) { console.error('kirish kodi', e.message); if (u.role === 'founder') return toLog(ph); throw new Err('Telegram javob bermadi, birozdan keyin urining', 502); }
+  }
   if (await config('sms')) { await sendSms(ph, `nuvi kirish kodi: ${await issueCode(ph)}`); return { sent: 'sms' }; }
   if (tg) return { sent: 'link', url: `https://t.me/${tg.username}?start=kirish` };
   // Birinchi kirish: bot ham, SMS ham yoʻq. Kod faqat server jurnaliga yoziladi, uni loyiha egasi koʻradi
-  if (u.role === 'founder') { console.log(`Asoschining kirish kodi: ${await issueCode(ph)} (10 daqiqa ishlaydi)`); return { sent: 'log' }; }
+  if (u.role === 'founder') return toLog(ph);
   throw new Err('Kod yuborish hali ulanmagan', 503);
 }
 export const sendCode = async (tg, u) => telegram(tg.token, 'sendMessage', { chat_id: u.telegram_id, text: `Kirish kodi: ${await issueCode(u.phone)}\n10 daqiqa ishlaydi. Hech kimga bermang.` });

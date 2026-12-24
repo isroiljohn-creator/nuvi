@@ -82,3 +82,17 @@ test('Avtomatik xabarlar: ketma-ketlik, javobda toʻxtash, tungi vaqt', async ()
 test('webhook ichki manzilga yuborilmaydi', async () => { for (const url of ['http://example.com', 'https://localhost/x', 'https://127.0.0.1/', 'https://10.0.0.1/']) assert.equal((await f.post('/api/webhooks', { url })).s, 400, url); });
 
 test('boshqa dasturdagi bot tortib olinmaydi', async () => { t.reply.getWebhookInfo = { ok: true, result: { url: 'https://boshqa.uz/webhook' } }; const n = t.sent.length, r = await f.put('/api/integrations/tg', { token: 'YANGI' }); delete t.reply.getWebhookInfo; assert.equal(r.s, 400); assert.match(r.d.error, /boshqa\.uz/); assert.ok(!t.sent.slice(n).some(x => /setWebhook/.test(x.url))); });
+
+test('umumiy bot: faqat kirish, lid ochilmaydi, token kerak emas', async () => {
+  await t.q(`delete from integrations where key in ('tg','sms')`); const dev = process.env.DEV_LOGIN; Object.assign(process.env, { TG_RELAY_URL: t.mock + '/bot', TG_RELAY_KEY: 'umumiy-kalit' }); const { startLogin, verifyLogin } = await import('../server/auth.js');
+  const a = await t.as(), hook = (m, key = 'umumiy-kalit') => a.post('/hooks/telegram', { message: { message_id: 1, chat: { id: 9090, type: 'private' }, from: { id: 9090, first_name: 'Begona' }, ...m } }, { 'x-telegram-bot-api-secret-token': key }), leads = async () => (await t.q('select count(*)::int n from leads'))[0].n, out = () => t.sent.filter(x => x.url === '/bot/nuvi/sendMessage');
+  try {
+    delete process.env.DEV_LOGIN; const was = await leads(); t.sent.length = 0; const r = await startLogin('900000001'); assert.equal(r.url, 'https://t.me/nuvi_ai?start=kirish');
+    assert.equal((await hook({ text: 'x' }, 'xato')).s, 403); await hook({ text: 'Dars qachon' }); assert.equal(out().length, 0); assert.equal(await leads(), was, 'oddiy xabar lid boʻlmaydi');
+    await hook({ text: '/start kirish' }); assert.equal(out().at(-1).headers['x-nuvi-key'], 'umumiy-kalit'); assert.ok(out().at(-1).body.reply_markup.keyboard[0][0].request_contact);
+    await hook({ contact: { phone_number: '+998900000001', user_id: 1 } }); assert.match(out().at(-1).body.text, /oʻz raqamingizni/); await hook({ contact: { phone_number: '+998991110000', user_id: 9090 } }); assert.match(out().at(-1).body.text, /roʻyxatda yoʻq/); assert.equal(await leads(), was);
+    await hook({ contact: { phone_number: '998900000001', user_id: 9090 } }); assert.ok((await verifyLogin('900000001', out().at(-1).body.text.match(/\d{6}/)[0])).token); assert.deepEqual(await startLogin('900000001'), { sent: 'telegram' }); assert.equal(out().at(-1).body.chat_id, 9090);
+    t.reply['/bot/nuvi/sendMessage'] = { $status: 500 }; const log = console.log, L = []; console.log = x => L.push(x); try { assert.deepEqual(await startLogin('900000001'), { sent: 'log' }); } finally { console.log = log; delete t.reply['/bot/nuvi/sendMessage']; } assert.equal(L.length, 1);
+    assert.ok(!t.sent.some(x => /setWebhook|deleteWebhook|getUpdates/.test(x.url)), 'botning ulanishiga tegilmaydi'); process.env.DEV_LOGIN = dev; const s = (await f.get('/api/integrations')).d.services.find(x => x.key === 'tg'); assert.equal(s.shared, true); assert.equal(s.bot, 'nuvi_ai');
+  } finally { process.env.DEV_LOGIN = dev; delete process.env.TG_RELAY_URL; delete process.env.TG_RELAY_KEY; await t.q(`update users set telegram_id=null where phone='998900000001'`); }
+});
