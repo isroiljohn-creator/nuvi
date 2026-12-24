@@ -40,3 +40,9 @@ test('ommaviy xabar, reja, hisobot; telefonda sigʻadi', { skip }, async () => {
   await p.nav('hisobot'); await p.locator('main', { hasText: 'rejaning 60%' }).waitFor(); await shot(p, 'hisobot'); await p.pick('per', 'Shu yil'); await p.locator('main', { hasText: 'Voronka' }).waitFor(); await shot(p, 'hisobot-yil'); await p.context().close();
   const m = await open('900000001', true); for (const v of ['guruhlar', 'guruhlar/1', 'ishlar', 'lidlar', 'hisobot', 'oquvchilar', 'kurslar', 'kurslar/tahlil', 'kurslar/imtihon-1', 'sozlama/javob']) { await m.nav(v); await fits(m, v); await shot(m, 'm-' + v.replace('/', '-')); } await m.context().close();
 });
+
+test('ishlar sahifasidan: lid tanlab ish qoʻshadi, filtrlar bir qatorda', { skip }, async () => {
+  const p = await open('900000001'); await p.nav('lidlar'); assert.equal(await p.evaluate(() => new Set([...document.querySelectorAll('.tools>*')].filter(e => e.offsetParent).map(e => Math.round(e.getBoundingClientRect().top))).size), 1, 'filtrlar bir qatorda');
+  await p.nav('ishlar'); await p.click('main [data-a=newtask]'); await p.fill('#mq', 'yoʻqodam'); await p.locator('#mr', { hasText: 'Bunday lid topilmadi' }).waitFor(); await p.fill('#mq', ''); const row = p.locator('#mr [data-a=addtask]').first(); await row.waitFor(); const name = (await row.locator('b').textContent()).trim(); await shot(p, 'ish-lid'); await row.click();
+  await p.locator('#modal small', { hasText: name }).waitFor(); await p.fill('#tk-b', 'Shartnoma yuborish'); await p.click('#modal .btn.p'); await p.toast('Ish qoʻshildi'); await p.click('[data-a=twho][data-v=all]'); await p.locator('main', { hasText: 'Shartnoma yuborish' }).waitFor(); await p.context().close();
+});
