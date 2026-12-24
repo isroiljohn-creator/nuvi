@@ -128,6 +128,7 @@ api.get('/doc-templates', boss, h(async () => ({ list: await docs.templates(), m
 api.post('/doc-templates', boss, h(req => docs.saveTemplate(req.user, req.body)));
 api.delete('/doc-templates/:id', boss, h(req => docs.deleteTemplate(id(req)).then(() => null)));
 api.get('/amo', boss, h(() => amo.state()));
+api.post('/amo/auth', boss, h(req => amo.authUrl(req.user)));
 api.post('/amo', boss, h(req => amo.start(req.user)));
 api.delete('/amo', boss, h(req => amo.undo(req.user)));
 api.get('/bots', boss, h(async () => ({ list: await bots.listBots(), on: (await list()).some(s => ['tg', 'ig'].includes(s.key) && s.on) })));

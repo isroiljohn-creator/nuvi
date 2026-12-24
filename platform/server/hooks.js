@@ -139,6 +139,10 @@ hooks.post('/hooks/meta', raw, async (req, res) => {
   res.sendStatus(200);
 });
 
+/* ---------- amoCRM ruxsati ---------- */
+hooks.post('/hooks/amo/secrets', raw, express.urlencoded({ extended: false, limit: '100kb' }), async (req, res) => { res.sendStatus(await (await import('./amo.js')).secrets(req.body) ? 200 : 403); });
+hooks.get('/hooks/amo/ok', async (req, res) => { res.redirect(await (await import('./amo.js')).finish(req.query)); });
+
 /* ---------- Sendly ---------- */
 /** Sendly AI telefon raqamini olgach, lidni shu yerga yuboradi (kanal sozlamasidagi «Google Sheets» manzili). Yozishma Sendly’da qoladi. */
 hooks.post('/hooks/sendly/:key', raw, async (req, res) => {

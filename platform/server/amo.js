@@ -1,8 +1,9 @@
 // amoCRM’dan koʻchirish: server oʻzi oladi, amoCRM’da hech narsa oʻzgarmaydi. Bir odam bitta karta boʻladi. Qayta yurgizsa, faqat yangilari qoʻshiladi.
 import { q, one, tx } from './db.js';
-import { Err, need, phone, som, str } from './util.js';
+import { Err, need, open, phone, seal, som, str, token as rnd } from './util.js';
 import { audit } from './core.js';
-import { config, markOk } from './integrations.js';
+import { base, config, markOk } from './integrations.js';
+import { home } from './products.js';
 
 const wait = ms => new Promise(r => setTimeout(r, ms)), low = s => str(s, 200).toLowerCase();
 export function host(raw) {
@@ -28,13 +29,48 @@ async function* pages(c, path, key) {
   }
 }
 
+/* ---------- Tokensiz ulash: amoCRM integratsiyani oʻzi ochadi, kalitini serverga yuboradi ---------- */
+const PEND = 30 * 6e4, root = () => process.env.AMO_API || 'https://www.amocrm.ru', back = () => base() + '/hooks/amo/ok';
+const put = c => q('insert into integrations(key,config) values($1,$2) on conflict(key) do update set config=$2, updated_at=now(), last_error=null, error_at=null', ['amo', seal(c)]);
+export async function authUrl(actor) {
+  if (!base().startsWith('https') && !process.env.AMO_API) throw new Err('Bu usul faqat https manzilda ishlaydi');
+  const state = rnd(24); await save('amo_auth', { state, at: Date.now(), user: actor.id });
+  const p = new URLSearchParams({ state, name: 'nuvi CRM', description: 'Lid va mijozlarni nuvi CRM’ga koʻchirish', redirect_uri: back(), secrets_uri: base() + '/hooks/amo/secrets' }); p.append('scopes[]', 'crm');
+  return { url: `${root()}/oauth/?${p}` };
+}
+const pending = async state => { const a = await load('amo_auth'); return a && str(state, 100) === a.state && Date.now() - a.at < PEND ? a : null; };
+/** amoCRM yangi ochilgan integratsiyaning kalitlarini yuboradi. */
+export async function secrets(b) {
+  const a = await pending(b?.state); if (!a || !b.client_id || !b.client_secret) { console.error('amo kalit', a ? 'maydon: ' + Object.keys(b || {}).join() : 'state mos emas'); return false; }
+  await save('amo_auth', { ...a, keys: seal({ id: str(b.client_id, 200), secret: str(b.client_secret, 500) }) }); return true;
+}
+const grant = async (domain, body) => {
+  const r = await fetch(`${process.env.AMO_API || 'https://' + domain}/oauth2/access_token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, redirect_uri: back() }), redirect: 'manual', signal: AbortSignal.timeout(20000) }), d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.access_token) { console.error('amo token', r.status, str(d.hint || d.title || d.detail, 200)); throw new Err('amoCRM ruxsatni tasdiqlamadi. Qayta urinib koʻring.'); }
+  return { token: d.access_token, refresh: d.refresh_token, exp: Date.now() + (Number(d.expires_in) || 86400) * 1000 };
+};
+/** Asoschi «Ruxsat berish»ni bosgach qaytadi: ulaydi va koʻchirishni boshlaydi. */
+export async function finish({ state, code, referer, error }) {
+  const to = home('CRM') + '/#sozlama/amo', bad = async m => { await save('amo_job', { status: 'error', error: m, n: {}, beat: Date.now() }); return to; };
+  let a = await pending(state); if (!a) return to; if (error || !code) return bad('amoCRM’da ruxsat berilmadi.');
+  for (let i = 0; i < 30 && !a?.keys; i++) { await wait(process.env.AMO_API ? 20 : 500); a = await pending(state); } // kalitlar biroz keyin kelishi mumkin
+  if (!a?.keys) return bad('amoCRM kalitlarni yubormadi. Qayta urinib koʻring.');
+  try {
+    const domain = host(referer), k = open(a.keys), c = { domain, id: k.id, secret: k.secret, ...await grant(domain, { client_id: k.id, client_secret: k.secret, grant_type: 'authorization_code', code: str(code, 5000) }) };
+    await check(c); await put(c); await q(`delete from settings where key='amo_auth'`); await start({ id: a.user });
+  } catch (e) { if (!(e instanceof Err)) console.error('amo', e); return bad(e instanceof Err ? e.message : 'Kutilmagan xato. Qayta urinib koʻring.'); }
+  return to;
+}
+async function renew(c) { if (!c.refresh || c.exp - Date.now() > 36e5) return c; Object.assign(c, await grant(c.domain, { client_id: c.id, client_secret: c.secret, grant_type: 'refresh_token', refresh_token: c.refresh })); await put(c); return c; }
+
 /* ---------- Holat ---------- */
 const load = async k => (await one('select value from settings where key=$1', [k]))?.value || null;
 const save = (k, v) => q('insert into settings values($1,$2) on conflict(key) do update set value=$2', [k, v]);
 export async function state() { const c = await config('amo'), j = await load('amo_job'); if (j?.status === 'run' && Date.now() - j.beat > 120000) j.status = 'stuck'; return { on: !!c, domain: c?.domain, name: c?.name, job: j, cards: (await one(`select count(*)::int n from leads where source='amo'`)).n }; }
 let busy = false;
 export async function start(actor) {
-  const c = need(await config('amo'), 'Avval amoCRM’ni ulang'); if (busy || (await state()).job?.status === 'run') throw new Err('Koʻchirish ketyapti');
+  let c = need(await config('amo'), 'Avval amoCRM’ni ulang'); if (busy || (await state()).job?.status === 'run') throw new Err('Koʻchirish ketyapti');
+  c = await renew(c);
   busy = true; const j = { status: 'run', step: 'Zaxira nusxa olinyapti', beat: Date.now(), at: Date.now(), n: {} }; await save('amo_job', j);
   const tell = async (step, n = {}) => { j.step = step; Object.assign(j.n, n); j.beat = Date.now(); await save('amo_job', j); };
   const go = (async () => {

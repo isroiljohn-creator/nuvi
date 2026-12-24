@@ -1,6 +1,6 @@
 // amoCRM’dan koʻchirish: soxta amoCRM serveri bilan.
 import test, { before, after } from 'node:test'; import assert from 'node:assert/strict'; import http from 'node:http'; import { start } from './helper.js';
-let t, f, srv, hits = 0, DB;
+let t, f, srv, hits = 0, DB, EXP = 60; const GR = [];
 const T0 = 1760000000, cv = (n, v, x = {}) => ({ field_name: n, field_type: 'text', values: [].concat(v).map(value => ({ value })), ...x });
 const fresh = () => ({
   pipelines: [{ id: 1, name: 'Kurslar', sort: 1, _embedded: { statuses: [{ id: 10, name: 'Неразобранное', sort: 10 }, { id: 11, name: 'Aloqa', sort: 20 }, { id: 142, name: 'Sotildi', sort: 1000 }, { id: 143, name: 'Yopildi', sort: 1100 }] } }, { id: 2, name: 'VIP', sort: 2, _embedded: { statuses: [{ id: 21, name: 'Birinchi', sort: 1 }, { id: 142, name: 'Yutdik', sort: 1000 }, { id: 143, name: 'Boy berdik', sort: 1100 }] } }],
@@ -19,7 +19,7 @@ const fresh = () => ({
 });
 before(async () => {
   t = await start('amo'); f = await t.as('900000001'); await f.post('/api/team', { name: 'Nigora', phone: '900000002', role: 'seller' }); await f.post('/api/leads', { name: 'Bizniki', phone: '907770000' }); DB = fresh();
-  srv = http.createServer((req, res) => { hits++; const u = new URL(req.url, 'http://x'), p = u.pathname.replace('/api/v4/', ''); if (req.method !== 'GET') return res.writeHead(500).end(); if (req.headers.authorization !== 'Bearer yaxshi') return res.writeHead(401).end('{}'); if (hits % 7 === 0) return res.writeHead(429).end('{}');
+  srv = http.createServer((req, res) => { hits++; const u = new URL(req.url, 'http://x'), p = u.pathname.replace('/api/v4/', ''); if (p === '/oauth2/access_token') { let b = ''; req.on('data', x => b += x).on('end', () => { const d = JSON.parse(b); GR.push(d); const ok = d.client_id === 'cid' && d.client_secret === 'sir' && (d.code === 'kod' || d.refresh_token === 'yangila'); res.writeHead(ok ? 200 : 400).end(JSON.stringify(ok ? { access_token: 'yaxshi', refresh_token: 'yangila', expires_in: EXP } : { hint: 'x' })); }); return; } if (req.method !== 'GET') return res.writeHead(500).end(); if (req.headers.authorization !== 'Bearer yaxshi') return res.writeHead(401).end('{}'); if (hits % 7 === 0) return res.writeHead(429).end('{}');
     if (p === 'account') return res.end(JSON.stringify({ name: 'Mening amo' })); if (p === 'leads/pipelines') return res.end(JSON.stringify({ _embedded: { pipelines: structuredClone(DB.pipelines) } }));
     const all = DB[p] || [], n = 2, i = (u.searchParams.get('page') - 1) * n, l = all.slice(i, i + n); if (!l.length) return res.writeHead(204).end(); res.end(JSON.stringify({ _embedded: { [p.split('/').pop()]: l }, _links: i + n < all.length ? { next: { href: 'https://evil.test' } } : {} })); });
   await new Promise(r => srv.listen(0, r)); process.env.AMO_API = 'http://localhost:' + srv.address().port;
@@ -51,4 +51,14 @@ test('qayta yurgizish: takrorlanmaydi, sotuvchi oʻzgartirgani qoladi, yangisi q
 test('uzilib qolsa xato aytiladi va davom ettiriladi; oʻchirish faqat koʻchganlarni oʻchiradi', async () => {
   await t.q(`update settings set value=value||'{"status":"run","beat":1}' where key='amo_job'`); assert.equal((await f.get('/api/amo')).d.job.status, 'stuck'); await f.post('/api/amo'); assert.equal((await f.get('/api/amo')).d.job.status, 'done');
   const r = (await f.del('/api/amo')).d; assert.equal(r.n, 5); assert.equal(await lead('Kontaktsiz'), undefined); const b = await lead('Bizniki'); assert.ok(b); assert.ok(!b.log.some(m => m.channel === 'amo')); assert.equal((await f.get('/api/me')).d.schema.pipelines.length, 1); assert.equal((await f.get('/api/amo')).d.job, null);
+});
+test('tokensiz ulash: ruxsat, kalit, koʻchirish oʻzi boshlanadi; begona state oʻtmaydi', async () => {
+  await f.del('/api/integrations/amo'); assert.equal((await (await t.as('900000002')).post('/api/amo/auth')).s, 403); const go = async () => new URL((await f.post('/api/amo/auth')).d.url), a = await t.as();
+  let u = await go(); assert.equal(u.pathname, '/oauth/'); assert.deepEqual(u.searchParams.getAll('scopes[]'), ['crm']); assert.ok(u.searchParams.get('secrets_uri').endsWith('/hooks/amo/secrets')); let state = u.searchParams.get('state');
+  const K = { client_id: 'cid', client_secret: 'sir' }, ok = q => a.get('/hooks/amo/ok?' + new URLSearchParams(q));
+  assert.equal((await a.post('/hooks/amo/secrets', { ...K, state: 'begona' })).s, 403); await ok({ state: 'begona', code: 'kod', referer: 'nuvi.amocrm.ru' }); assert.equal((await f.get('/api/amo')).d.on, false);
+  await ok({ state, error: 'access_denied' }); assert.match((await f.get('/api/amo')).d.job.error, /ruxsat berilmadi/); await a.post('/hooks/amo/secrets', { ...K, state }); await ok({ state, code: 'kod', referer: 'evil.test' }); assert.equal((await f.get('/api/amo')).d.on, false, 'begona domenga kalit ketmaydi'); assert.equal(GR.length, 0);
+  u = await go(); state = u.searchParams.get('state'); const [r] = await Promise.all([ok({ state, code: 'kod', referer: 'nuvi.amocrm.ru' }), new Promise(r => setTimeout(r, 60)).then(() => a.post('/hooks/amo/secrets', { ...K, state }))]);
+  assert.equal(r.s, 302); assert.match(r.h.get('location'), /#sozlama\/amo$/); const s = (await f.get('/api/amo')).d; assert.equal(s.on, true); assert.equal(s.job.status, 'done', s.job.error); assert.ok(s.cards >= 5); assert.ok(!/sir|yangila|yaxshi/.test(JSON.stringify(s) + JSON.stringify((await f.get('/api/integrations')).d) + (await t.q('select value from settings')).map(x => JSON.stringify(x)).join()));
+  await ok({ state, code: 'kod', referer: 'nuvi.amocrm.ru' }); assert.equal(GR.filter(g => g.grant_type === 'authorization_code').length, 1, 'ikkinchi marta ishlamaydi'); await f.post('/api/amo'); assert.ok(GR.some(g => g.grant_type === 'refresh_token')); assert.equal((await f.get('/api/amo')).d.job.status, 'done');
 });
