@@ -181,7 +181,7 @@ alter table submissions add reviewed_at timestamptz;
 alter table ratings add reply text not null default '';
 create table changes(id serial primary key, kind text not null check(kind in ('lesson','exam','course')), ref int not null, title text not null, before jsonb, via text not null, created_at timestamptz not null default now(), undone_at timestamptz);
 create table collections(id serial primary key, title text not null, course_ids int[] not null default '{}', created_at timestamptz not null default now());
-`];
+`,`alter table videos add playlist text;`];
 
 export async function migrate() {
   await tx(async () => {

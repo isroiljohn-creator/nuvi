@@ -79,3 +79,5 @@ npm test
 `TEST_DATABASE_URL` baza yarata oladigan foydalanuvchi bilan boʻlsin. Brauzer testlari uchun `CHROME` yoʻlini bering, boʻlmasa oʻtkazib yuboriladi.
 
 Videolar `UPLOAD_DIR`da turadi, u doimiy diskka ulangan boʻlishi shart. Yuklangan MP4 ni `server/video.js` ffmpeg bilan shifrlangan boʻlaklarga (HLS, AES-128) boʻladi, bitta video diskda ikki barobar joy oladi. Asl fayl hech qaysi manzildan berilmaydi. `APP_SECRET` almashsa, `UPLOAD_DIR/hls` ni oʻchirib, serverni qayta ishga tushiring: kalit undan chiqadi.
+
+Ombor (S3 bucket): `VIDEO_S3_ENDPOINT`, `VIDEO_S3_BUCKET`, `VIDEO_S3_REGION`, `VIDEO_S3_KEY`, `VIDEO_S3_SECRET` berilsa, tayyor boʻlaklar (`hls/`) va asl fayl (`asl/`) omborga koʻchadi, diskda qolmaydi. Oʻquvchi boʻlakni bizdan soʻraydi, server tekshirib 5 daqiqalik imzolangan havolaga yoʻnaltiradi: trafik ombordan ketadi, tezlik cheklovi va kalit nazorati bizda qoladi. Ombordagi videolar tashqi zaxira nusxaga kirmaydi. `APP_SECRET` almashsa, boʻlaklar ochilmaydi: videolarni `asl/` dan qaytadan yuklash kerak.

@@ -10,6 +10,7 @@ import { mcpRouter } from './mcp.js';
 import { role } from './auth.js';
 import { certificateView } from './learn.js';
 import * as video from './video.js';
+import * as ombor from './ombor.js';
 import { publicDoc } from './docs.js';
 import { tick, deliver, summarize } from './events.js';
 import { coach } from './rop.js';
@@ -25,7 +26,7 @@ export function createApp() {
   const app = express();
   app.set('trust proxy', 1); app.disable('x-powered-by');
   app.use(helmet({
-    contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'], fontSrc: ["'self'", 'https://fonts.gstatic.com'], imgSrc: ["'self'", 'data:'], mediaSrc: ["'self'", 'blob:'], connectSrc: ["'self'"], frameSrc: ['https://player.vdocipher.com', 'https://www.youtube-nocookie.com', 'https://player.vimeo.com', 'https://kinescope.io'], frameAncestors: ["'none'"], objectSrc: ["'none'"], baseUri: ["'none'"], formAction: ["'self'"], upgradeInsecureRequests: null } },
+    contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'], fontSrc: ["'self'", 'https://fonts.gstatic.com'], imgSrc: ["'self'", 'data:'], mediaSrc: ["'self'", 'blob:', ...ombor.origin()], connectSrc: ["'self'", ...ombor.origin()], frameSrc: ['https://player.vdocipher.com', 'https://www.youtube-nocookie.com', 'https://player.vimeo.com', 'https://kinescope.io'], frameAncestors: ["'none'"], objectSrc: ["'none'"], baseUri: ["'none'"], formAction: ["'self'"], upgradeInsecureRequests: null } },
     crossOriginEmbedderPolicy: false, referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   }));
   app.use(cookieParser());
