@@ -10,7 +10,7 @@ const SET={
 CRM:[['ulanish','plug','Ulanishlar'],['voronka','board','Voronkalar'],['maydon','note','Qoʻshimcha maydonlar'],['avto','bolt','Avtomatika'],['bot','ai','Savolli bot'],['amo','plus','amoCRM’dan koʻchirish'],['hujjat','file','Shartnoma va hisob'],['javob','chat','Tayyor javoblar'],['xabarlar','mail','Ommaviy xabarlar']],
 Academy:[['ruxsat','lock','Darslar qachon ochiladi'],['himoya','shield','Video himoyasi'],['ustoz','ai','AI ustoz']],
 Tizim:[['mcp','chat','Claude va ChatGPT'],['api','web','API va webhook'],['reja','chart','Oylik reja'],['tarix','file','Amallar tarixi'],['zaxira','shield','Zaxira nusxa']]};
-V.sozlama=[async()=>0,()=>page(head('Sozlamalar')+'<div class="split three">'+Object.entries(SET).map(([t,x])=>`<section class="box"><h2>${t}</h2><ul class="rows">${x.map(r=>ln({h:'sozlama/'+r[0],i:ic(r[1]),t:r[2]})).join('')}</ul></section>`).join('')+'</div>','wide')];
+V.sozlama=[async()=>0,()=>page(head('Sozlamalar')+'<div class="split three">'+Object.entries(SET).filter(([t])=>S.product!=='CRM'||t==='CRM').map(([t,x])=>`<section class="box"><h2>${t}</h2><ul class="rows">${x.map(r=>ln({h:'sozlama/'+r[0],i:ic(r[1]),t:r[2]})).join('')}</ul></section>`).join('')+'</div>','wide')];
 const X={};// sozlama sahifalari
 V['sozlama/']=[()=>{const x=X[S.arg.split('-')[0]];if(!x)throw new Error('Sahifa topilmadi');return x[0]()},d=>X[S.arg.split('-')[0]][1](d)];
 const GR=[['Lid manbalari',['sendly','tg','ig','meta','web','email']],['Telefon va SMS',['pbx','stt','sms']],['Toʻlov',['payme','click','uzum']],['Darslar',['drm','ai']],['Saqlash',['s3']]],SI={sendly:'chat',tg:'tg',ig:'ig',meta:'ig',stt:'file',web:'web',email:'mail',pbx:'phone',sms:'chat',payme:'pay',click:'pay',uzum:'pay',s3:'shield',drm:'shield',ai:'ai'};

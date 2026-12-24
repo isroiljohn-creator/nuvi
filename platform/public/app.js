@@ -30,7 +30,7 @@ const ROLES={
 /** Alohida domenda faqat oʻsha mahsulot koʻrinadi. */
 const boss=()=>ME.user.role==='founder',lead=()=>['founder','head'].includes(ME.user.role);// sotuvni boshqaradi
 const allApps=()=>ROLES[ME.user.role][1]();
-const apps=()=>{const a=allApps();return S.product&&a[S.product]?{[S.product]:a[S.product]}:a};
+const apps=()=>{const a=allApps();return S.product&&a[S.product]?{[S.product]:S.product==='CRM'&&boss()?[...a.CRM,'sozlama']:a[S.product]}:a};
 const atHost=d=>{if('urls' in d){S.product=d.product;S.urls=d.urls;document.title=d.product?`nuvi ${d.product}`:'nuvi'}return d};
 
 class ApiError extends Error{constructor(m,s,d){super(m);this.s=s;this.d=d}}
