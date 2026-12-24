@@ -23,9 +23,9 @@ export const base = () => (process.env.PUBLIC_URL || 'http://localhost:' + (proc
 /** Umumiy bot: boshqa dasturda ishlab turgan bot. Tokeni va xabarlari oʻzida qoladi, u bizga faqat kirish raqamini uzatadi va biz bergan matnni yuboradi. */
 export const relay = () => process.env.TG_RELAY_URL && process.env.TG_RELAY_KEY ? { token: 'relay', shared: true, hook: process.env.TG_RELAY_KEY, username: process.env.TG_RELAY_BOT || 'nuvi_ai' } : null;
 export async function config(key) {
+  if (key === 'login') return relay() || config('tg'); // kirish kodi va bildirishnoma boti
   const r = await one('select config from integrations where key=$1', [key]);
   if (r) return open(r.config);
-  if (key === 'tg') return relay();
   if (key === 'ai' && process.env.ANTHROPIC_API_KEY) return { key: process.env.ANTHROPIC_API_KEY };
   return null;
 }
@@ -52,7 +52,7 @@ export async function list() {
     const bad = rows.find(r => r.key === key); if (bad?.last_error) Object.assign(o, { error: bad.last_error, error_at: bad.error_at });
     if (c && s.verify) o.verify = c.verify;
     if (c && key === 'tg') o.bot = c.username;
-    if (!c && key === 'tg' && relay()) Object.assign(o, { on: true, shared: true, bot: relay().username });
+    if (key === 'tg' && relay()) o.login = relay().username;
     if (c && key === 'web') o.code = `<script src="${base()}/form.js" data-key="${c.key}"></script>`;
     return o;
   });

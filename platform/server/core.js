@@ -5,12 +5,14 @@ import { access, RULES } from './access.js';
 import { emit } from './events.js';
 import { notify, staff } from './bus.js';
 import { ofMessages } from './files.js';
+import { holds } from './bots.js';
 
 export const SOURCES = { ig: 'Instagram', tg: 'Telegram', web: 'Sayt', email: 'Email', meta: 'Meta reklama', api: 'API', tel: 'Telefon', manual: 'Qoʻlda' };
 export const LOST = ['Narxi qimmat', 'Vaqti yoʻq', 'Boshqa joyni tanladi', 'Javob bermayapti', 'Mos kelmadi', 'Boshqa'];
 const DEFAULTS = {
   rules: RULES, plan: { month: 0 }, protect: { wm: true, one: true }, tutor: { only: true, hint: true },
   tools: { read: 'auto', write: 'ask', access: 'ask', del: 'off' },
+  org: { firma: '', inn: '', manzil: '', bank: '', hisob: '', mfo: '', rahbar: '', firma_tel: '' },
 };
 const SAY = { 'rules.mode': 'Darslar ochilishi', 'rules.late': 'Kechiksa yopish', 'rules.grace': 'Kutish, kun', 'rules.demo': 'Bepul darslar', 'plan.month': 'Oylik reja, soʻm', 'protect.wm': 'Video ustida ism', 'protect.one': 'Bitta qurilma', 'tutor.only': 'AI faqat darsdan', 'tutor.hint': 'AI vazifani bajarmasin', 'tools.read': 'MCP koʻrish', 'tools.write': 'MCP lid, xabar, dars', 'tools.access': 'MCP toʻlov va ruxsat', 'tools.del': 'MCP oʻchirish' };
 export async function setting(key) { return { ...DEFAULTS[key], ...(await one('select value from settings where key=$1', [key]))?.value }; }
@@ -23,11 +25,11 @@ export async function saveSetting(key, patch, actor) {
     if (typeof x === 'number' && (!Number.isInteger(x) || x < 0)) throw new Err('Musbat son kiriting');
     if (key === 'tools' && !['auto', 'ask', 'off'].includes(x)) throw new Err('Qiymat notoʻgʻri');
     if (k === 'mode' && !['ulush', 'toliq'].includes(x)) throw new Err('Qiymat notoʻgʻri');
-    v[k] = x;
+    v[k] = key === 'org' ? str(x, 200) : x;
   }
   await q('insert into settings values($1,$2) on conflict(key) do update set value=$2', [key, v]);
   const word = x => x === true ? 'yoqildi' : x === false ? 'oʻchirildi' : ({ ulush: 'toʻlov ulushiga qarab', toliq: 'faqat toʻliq toʻlovda', auto: 'oʻzi bajaradi', ask: 'mendan soʻraydi', off: 'yopiq' })[x] ?? String(x).replace(/\B(?=(\d{3})+$)/g, ' ');
-  await audit(actor, 'sozlama', Object.entries(patch).map(([k, x]) => `${SAY[key + '.' + k] || k}: ${word(x)}`).join(', '));
+  await audit(actor, 'sozlama', key === 'org' ? 'Rekvizitlar' : Object.entries(patch).map(([k, x]) => `${SAY[key + '.' + k] || k}: ${word(x)}`).join(', '));
   return v;
 }
 export const audit = (actor, action, detail) => q('insert into audit(user_id,via,action,detail) values($1,$2,$3,$4)', [actor?.id ?? null, actor?.via || 'web', action, detail]);
@@ -39,6 +41,8 @@ const LEAD = `select l.*, s.name stage, s.kind, s.pipeline_id, co.name company, 
   left join enrollments e on e.user_id=l.user_id and e.course_id=l.course_id`;
 const shape = l => ({ ...l, late: l.enrollment_id && l.paid < l.price && l.due_at ? Math.max(0, Math.floor((Date.now() - new Date(l.due_at)) / 864e5)) : 0 });
 const mine = a => a.role === 'seller' ? a.id : null;
+/** Sotuv boʻlimini boshqaradiganlar: asoschi va rahbar. */
+export const leads = a => ['founder', 'head'].includes(a.role);
 
 /** Tayyor filtrlar: javob kutyapti, kechikkan, keyingi qadami yoʻq. */
 const STATE = { wait: 'l.waiting_since is not null', over: 'l.next_at<now()', idle: 'l.next_at is null and l.waiting_since is null' };
@@ -63,7 +67,7 @@ export async function leadThread(actor, id) {
   const can = (await q(`select channel from lead_channels where lead_id=$1 and channel in ('tg','ig','email')`, [id])).length > 0;
   const tasks = await q('select id,kind,body,due_at from tasks where lead_id=$1 and done_at is null order by due_at', [id]);
   const deals = lead.user_id ? await q(`select c.title,e.price,${PAID} paid,e.created_at from enrollments e join courses c on c.id=e.course_id where e.user_id=$1 order by e.id`, [lead.user_id]) : [];
-  return { lead, log, can, tasks, deals, access: lead.enrollment_id ? await enrollmentAccess(lead.enrollment_id) : null };
+  return { lead, log, can, tasks, deals, docs: await (await import('./docs.js')).ofLead(id), access: lead.enrollment_id ? await enrollmentAccess(lead.enrollment_id) : null };
 }
 const nextSeller = async () => (await one(`update users set last_assigned=now() where id=(select id from users where role='seller' and active order by last_assigned nulls first, id limit 1 for update skip locked) returning id`))?.id ?? null;
 export async function createLead(actor, { name, phone: p, email = null, course_id = null, source = 'manual', owner_id, pipeline_id }) {
@@ -94,13 +98,13 @@ export async function updateLead(actor, id, patch) {
       await q('update leads set course_id=$2 where id=$1', [id, patch.course_id]);
     }
     if (patch.owner_id !== undefined) {
-      if (actor.role !== 'founder') throw new Err('Ruxsat yoʻq', 403);
-      need(await one(`select 1 from users where id=$1 and role in ('seller','founder') and active`, [patch.owner_id]), 'Sotuvchi topilmadi');
+      if (!leads(actor)) throw new Err('Ruxsat yoʻq', 403);
+      need(await one(`select 1 from users where id=$1 and role in ('seller','head','founder') and active`, [patch.owner_id]), 'Sotuvchi topilmadi');
       await q('update leads set owner_id=$2 where id=$1', [id, patch.owner_id]);
       if (patch.owner_id !== actor.id) await notify(patch.owner_id, { kind: 'lead', title: `Sizga lid berildi: ${l.name}`, link: 'lead-' + id });
     }
     if (patch.price !== undefined) {
-      if (actor.role !== 'founder') throw new Err('Narxni faqat asoschi oʻzgartiradi', 403);
+      if (!leads(actor)) throw new Err('Narxni faqat rahbar oʻzgartiradi', 403);
       if (l.enrollment_id) throw new Err('Toʻlov boshlangan, narx oʻzgarmaydi');
       if (patch.price !== null && (!Number.isInteger(patch.price) || patch.price < 1000)) throw new Err('Narx kamida 1 000 soʻm');
       await q('update leads set price=$2 where id=$1', [id, patch.price]);
@@ -189,7 +193,8 @@ export async function setPhone(id, ph, actor = null) {
 }
 /** drop kartadagi hamma narsa keep kartaga oʻtadi. */
 async function fold(keep, drop) {
-  for (const t of ['lead_channels', 'messages', 'calls', 'enrollments', 'tasks', 'stage_log']) await q(`update ${t} set lead_id=$1 where lead_id=$2`, [keep.id, drop.id]);
+  await q(`update bot_runs set status='stop' where lead_id=$1 and status='on' and exists(select 1 from bot_runs where lead_id=$2 and status='on')`, [keep.id, drop.id]);
+  for (const t of ['bot_runs', 'docs', 'lead_channels', 'messages', 'calls', 'enrollments', 'tasks', 'stage_log']) await q(`update ${t} set lead_id=$1 where lead_id=$2`, [keep.id, drop.id]);
   await q('update notifications set link=$1 where link=$2', ['lead-' + keep.id, 'lead-' + drop.id]);
   await q('update leads set phone=null where id=$1', [drop.id]);
   await q('update leads set phone=coalesce(phone,$8), user_id=coalesce(user_id,$9), owner_id=coalesce(owner_id,$10), waiting_since=least(waiting_since,$2), course_id=coalesce(course_id,$3), company_id=coalesce(company_id,$4), email=coalesce(email,$5), tags=(select coalesce(array_agg(distinct t),\'{}\') from unnest(tags||$6::text[]) t), fields=$7::jsonb||fields where id=$1', [keep.id, drop.waiting_since, drop.course_id, drop.company_id, drop.email, drop.tags, drop.fields, drop.phone, drop.user_id, drop.owner_id]);
@@ -242,13 +247,14 @@ export async function inbound({ channel, external_id, name, phone: ph, email = n
       id = r.id; fresh = !r.old;
       if (external_id) await q('insert into lead_channels values($1,$2,$3)', [channel, external_id, id]);
     }
+    const held = ['tg', 'ig'].includes(channel) && await holds(id, fresh, str(body));
     const m = await one(`insert into messages(lead_id,channel,dir,body,external_id) values($1,$2,'in',$3,$4) returning id`, [id, channel, str(body) || '…', message_id]);
-    await q('update leads set waiting_since=coalesce(waiting_since,now()) where id=$1', [id]);
+    await q(held ? 'update leads set waiting_since=null where id=$1 and $2' : 'update leads set waiting_since=coalesce(waiting_since,now()) where id=$1', held ? [id, fresh] : [id]);
     await q(`update runs r set status='stopped', note='Mijoz javob berdi' from automations a where a.id=r.automation_id and a.stop_on_reply and r.lead_id=$1 and r.status='wait' and r.created_at<now()`, [id]);
     await q(`update leads set stage_id=(select id from stages f where f.pipeline_id=s.pipeline_id and f.kind='open' order by position,id limit 1) from stages s where leads.id=$1 and s.id=leads.stage_id and s.kind='lost'`, [id]);
     const w = await one('select owner_id,name from leads where id=$1', [id]);
-    await notify(w.owner_id, { kind: 'lead', title: fresh ? `Yangi lid: ${w.name}` : `${w.name} yozdi`, body: str(body), link: 'lead-' + id });
-    return { id, fresh, message: m.id };
+    if (!held) await notify(w.owner_id ?? await staff('head', 'founder'), { kind: 'lead', title: fresh ? `Yangi lid: ${w.name}` : `${w.name} yozdi`, body: str(body), link: 'lead-' + id });
+    return { id, fresh, held, message: m.id };
   });
 }
 export const sys = (lead_id, body) => q(`insert into messages(lead_id,channel,dir,body) values($1,'sys','sys',$2)`, [lead_id, body]);
@@ -319,7 +325,7 @@ export async function settle(enrollment_id, { amount, method, provider_id = null
       }
       await sys(e.lead_id, `${som(amount)} toʻlandi`);
       await emit('paid', e.lead_id);
-      if (provider_id) await notify([(await one('select owner_id from leads where id=$1', [e.lead_id])).owner_id, ...await staff('founder')], { kind: 'pay', title: `${e.name} ${som(amount)} toʻladi`, body: `${method}, ${e.course}`, link: 'lead-' + e.lead_id, key: 'pay' + p.id });
+      if (provider_id) await notify([(await one('select owner_id from leads where id=$1', [e.lead_id])).owner_id, ...await staff('head', 'founder')], { kind: 'pay', title: `${e.name} ${som(amount)} toʻladi`, body: `${method}, ${e.course}`, link: 'lead-' + e.lead_id, key: 'pay' + p.id });
     }
     return { payment_id: p.id, access: await enrollmentAccess(enrollment_id) };
   });
@@ -402,6 +408,7 @@ export async function schema() {
     pipelines: await q(`select p.id,p.name,(select json_agg(json_build_object('id',s.id,'name',s.name,'kind',s.kind) order by s.position,s.id) from stages s where s.pipeline_id=p.id) stages from pipelines p order by p.position,p.id`),
     fields: await q('select id,name,type,options,from_stage from fields order by position,id'),
     templates: await q('select id,title,body from templates order by title,id'),
+    docs: await q('select id,title from doc_templates order by id'),
     sources: SOURCES,
     tags: (await q('select t, count(*) from leads, unnest(tags) t group by t order by 2 desc, 1 limit 100')).map(r => r.t),
     courses: await q('select id,title,price from courses where published order by id'),
@@ -522,14 +529,14 @@ export async function setDue(actor, enrollment_id, date) {
 }
 export async function searchAll(actor, s) {
   if (s.length < 2) return { leads: [], students: [] };
-  const crm = ['seller', 'founder'].includes(actor.role), cur = ['curator', 'founder'].includes(actor.role);
+  const crm = ['seller', 'head', 'founder'].includes(actor.role), cur = ['curator', 'founder'].includes(actor.role);
   return { leads: crm ? (await listLeads(actor, { search: s })).slice(0, 8).map(l => ({ id: l.id, name: l.name, sub: [l.stage, l.course].filter(Boolean).join(', ') })) : [],
     students: cur ? await q(`select e.id,u.name,c.title sub from enrollments e join users u on u.id=e.user_id join courses c on c.id=e.course_id where u.name ilike $1 order by u.name limit 8`, ['%' + s.replace(/[%_\\]/g, '\\$&') + '%']) : [] };
 }
 /** Asoschi uchun boshlash roʻyxati. */
 export async function setupSteps() {
   const h = async (t, sql) => ({ ...t, done: !!await one(sql) });
-  return [await h({ t: 'Kurs va dars qoʻshing', h: 'kurslar' }, 'select 1 from lessons where published limit 1'), await h({ t: 'Sotuvchi yoki kurator qoʻshing', h: 'jamoa' }, `select 1 from users where role in ('seller','curator') and active limit 1`),
-    { t: 'Telegram botni ulang', h: 'sozlama/ulanish', done: !!process.env.TG_RELAY_KEY || !!await one(`select 1 from integrations where key='tg'`) }, await h({ t: 'Lid manbasini ulang: Instagram yoki sayt', h: 'sozlama/ulanish' }, `select 1 from integrations where key in ('ig','web','meta') limit 1`),
+  return [await h({ t: 'Kurs va dars qoʻshing', h: 'kurslar' }, 'select 1 from lessons where published limit 1'), await h({ t: 'Sotuvchi yoki kurator qoʻshing', h: 'jamoa' }, `select 1 from users where role in ('seller','head','curator') and active limit 1`),
+    await h({ t: 'Mijozlar yozadigan Telegram botni ulang', h: 'sozlama/ulanish' }, `select 1 from integrations where key='tg'`), await h({ t: 'Lid manbasini ulang: Instagram yoki sayt', h: 'sozlama/ulanish' }, `select 1 from integrations where key in ('ig','web','meta') limit 1`),
     await h({ t: 'Onlayn toʻlovni ulang: Payme, Click yoki Uzum', h: 'sozlama/ulanish' }, `select 1 from integrations where key in ('payme','click','uzum') limit 1`), await h({ t: 'Oylik reja qoʻying', h: 'sozlama/reja' }, `select 1 from settings where key='plan' and (value->>'month')::bigint>0`)];
 }

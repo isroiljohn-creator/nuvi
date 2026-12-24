@@ -1,0 +1,7 @@
+(async()=>{const el=document.getElementById('c'),t=(n,c,...x)=>{const e=document.createElement(n);if(c)e.className=c;e.append(...x);return e},som=n=>String(n).replace(/\B(?=(\d{3})+$)/g,' ')+' soʻm';
+const r=await fetch('/api/doc/'+encodeURIComponent(location.pathname.split('/').pop())).catch(()=>null);if(!r?.ok){el.replaceChildren(t('p','',r?.status===404?'Bunday hujjat yoʻq. Havolani tekshiring.':'Ochilmadi. Internetni tekshirib, qayta urining.'));return}
+const d=await r.json(),a=t('article');a.innerHTML=word('#1B1B1B');document.title=`${d.title} ${d.number}`;
+const side=(h,x)=>t('div','',t('small','',h),...x.map(([k,v])=>k?t('small','',`${k}: ${v}`):t('b','',v)),t('small','sg','Imzo'));
+const B={jadval(){const s=d.data.items.reduce((s,x)=>s+x.price,0);return t('table','',t('thead','',t('tr','',t('th','','Xizmat'),t('th','','Narxi'))),t('tbody','',...d.data.items.map(x=>t('tr','',t('td','',x.name),t('td','',som(x.price))))),t('tfoot','',t('tr','',t('td','','Jami'),t('td','',som(s)))))},rekvizit(){return t('div','two',side('Ijrochi',d.data.us),side('Buyurtmachi',d.data.them))}};
+for(const l of d.body.split('\n')){const m=l.trim().match(/^\{(jadval|rekvizit)\}$/);a.append(m?B[m[1]]():l.startsWith('## ')?t('h2','',l.slice(3)):l.startsWith('# ')?t('h1','',l.slice(2)):t('p','',l.replace(/\{(jadval|rekvizit)\}/g,'')))}
+const b=t('button','','Chop etish yoki PDF saqlash');b.onclick=()=>print();el.replaceChildren(a,b)})();

@@ -1,4 +1,6 @@
 const $=s=>document.querySelector(s);
+/** Roʻyxat tugmasi chizilgandan keyin paydo boʻladi. */
+const foc=s=>setTimeout(()=>$(s)?.focus());
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const som=n=>String(n).replace(/\B(?=(\d{3})+$)/g,' ')+' soʻm';
 const mln=n=>n>=1e6?(n/1e6).toFixed(1).replace('.0','').replace('.',',')+' mln':String(n).replace(/\B(?=(\d{3})+$)/g,' ');
@@ -19,10 +21,12 @@ const NAV={bugun:['Bugun','day'],lidlar:['Lidlar','board'],ishlar:['Ishlar','tas
 const co=()=>ME?.companies?['kompaniyalar']:[];
 const ROLES={
  seller:['Sotuvchi',()=>({CRM:['bugun','lidlar','ishlar','suhbatlar','qongiroqlar',...co()]})],
+ head:['Sotuv rahbari',()=>({CRM:['lidlar','ishlar','suhbatlar','qongiroqlar','tolovlar','hisobot',...co()]})],
  student:['Oʻquvchi',()=>({Academy:['darslar','vazifalar','reyting']})],
  curator:['Kurator',()=>({Academy:['tekshiruv','savollar','oquvchilar','guruhlar']})],
  founder:['Asoschi',()=>({Boshqaruv:['umumiy','jamoa','saytlar','sozlama'],CRM:['lidlar','ishlar','suhbatlar','qongiroqlar','tolovlar','hisobot',...co()],Academy:['oquvchilar','guruhlar','kurslar','tekshiruv','savollar']})]};
 /** Alohida domenda faqat oʻsha mahsulot koʻrinadi. */
+const boss=()=>ME.user.role==='founder',lead=()=>['founder','head'].includes(ME.user.role);// sotuvni boshqaradi
 const allApps=()=>ROLES[ME.user.role][1]();
 const apps=()=>{const a=allApps();return S.product&&a[S.product]?{[S.product]:a[S.product]}:a};
 const atHost=d=>{if('urls' in d){S.product=d.product;S.urls=d.urls;document.title=d.product?`nuvi ${d.product}`:'nuvi'}return d};
@@ -65,7 +69,7 @@ let seq=0;
 /** Sahifani yuklab chizadi. keep: joyida yangilash. */
 async function load(keep){const n=++seq,v=V[S.view+(S.arg&&V[S.view+'/']?'/':'')]||V[S.view];
  const sk=keep||document.body.classList.contains('in')?0:setTimeout(()=>{if(n===seq)$('#main').innerHTML='<div class="page load" role="status" aria-label="Yuklanmoqda"><i></i><i></i><i></i><i></i></div>'},150);if(!keep){$('#main').dataset.busy=1;$('#main').classList.remove('enter')}
- try{const d=await v[0]();clearTimeout(sk);if(n!==seq)return;delete $('#main').dataset.busy;D=d;draw(keep)}catch(e){clearTimeout(sk);if(n===seq)delete $('#main').dataset.busy;if(n===seq&&ME.user)unveil(),$('#main').innerHTML=page(empty(esc(e.message),`<button class="btn" data-a="reload">Qayta urinish</button>`))}}
+ try{const d=await v[0]();clearTimeout(sk);if(n!==seq)return;delete $('#main').dataset.busy;D=d;draw(keep)}catch(e){if(e instanceof TypeError||e instanceof ReferenceError)console.error(e);clearTimeout(sk);if(n===seq)delete $('#main').dataset.busy;if(n===seq&&ME.user)unveil(),$('#main').innerHTML=page(empty(esc(e.message),`<button class="btn" data-a="reload">Qayta urinish</button>`))}}
 /** Doskada karta koʻchsa, eski joyidan yangisiga silliq boradi. */
 const spots=()=>new Map([...document.querySelectorAll('.card')].filter(e=>e.offsetParent).map(e=>[e.dataset.v,e.getBoundingClientRect()]));
 const glide=was=>{if(calm.matches||!was.size)return;for(const e of document.querySelectorAll('.card')){const r=e.offsetParent&&e.getBoundingClientRect();if(!r)continue;const o=was.get(e.dataset.v),kf=!o?[{opacity:0,transform:'translateY(16px)'},{opacity:1,transform:'none'}]:Math.abs(o.x-r.x)+Math.abs(o.y-r.y)>1?[{transform:`translate(${o.x-r.x}px,${o.y-r.y}px)`},{transform:'none'}]:0;if(kf)e.animate(kf,{duration:350,easing:'cubic-bezier(.16,1,.3,1)'})}};

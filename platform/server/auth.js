@@ -16,7 +16,7 @@ export async function startLogin(raw, product = null) {
   const u = need(await one('select * from users where phone=$1 and active', [ph]), 'Bu raqam roʻyxatda yoʻq', 404);
   allow(product, u.role);
   if (process.env.DEV_LOGIN === '1') return { sent: 'dev', code: await issueCode(ph) };
-  const tg = await config('tg');
+  const tg = await config('login');
   if (tg && u.telegram_id) {
     try { await sendCode(tg, u); return { sent: 'telegram' }; }
     catch (e) { console.error('kirish kodi', e.message); if (u.role === 'founder') return toLog(ph); throw new Err('Telegram javob bermadi, birozdan keyin urining', 502); }

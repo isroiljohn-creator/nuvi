@@ -4,7 +4,7 @@ import cors from './cors.js';
 import { rateLimit } from 'express-rate-limit';
 import { q, one, tx } from './db.js';
 import { Err, need, same, phone, str } from './util.js';
-import { config, telegram, telegramFile, http, markOk, markBad } from './integrations.js';
+import { config, relay, telegram, telegramFile, http, markOk, markBad } from './integrations.js';
 import * as files from './files.js';
 import { home } from './products.js';
 import fsp from 'node:fs/promises';
@@ -12,14 +12,15 @@ import { inbound, setPhone, settle, refund, advance, createLead } from './core.j
 import { sendMail } from './mail.js';
 import { notify, push } from './bus.js';
 import { sendCode, issueCode } from './auth.js';
+import * as bots from './bots.js';
 
 export const hooks = Router();
 const raw = express.json({ limit: '1mb', verify: (req, _r, buf) => { req.raw = buf; } });
 
 /* ---------- Telegram ---------- */
 hooks.post('/hooks/telegram', raw, async (req, res) => {
-  const c = await config('tg');
-  if (!c || !same(req.get('x-telegram-bot-api-secret-token') || '', c.hook)) return res.sendStatus(403);
+  const key = req.get('x-telegram-bot-api-secret-token') || '', c = [relay(), await config('tg')].find(c => c && same(key, c.hook));
+  if (!c) return res.sendStatus(403);
   const m = req.body?.message;
   if (m?.chat?.type === 'private' && (!c.shared || m.contact || /^\/start kirish/.test(m.text || ''))) await onTelegram(c, m);
   res.sendStatus(200);
@@ -31,12 +32,14 @@ async function onTelegram(c, m) {
     // Faqat odamning oʻz raqami: birovning kontaktini yuborib kirib boʻlmaydi
     if (m.contact.user_id !== m.from.id) return say(c, chat, 'Faqat oʻz raqamingizni yuboring.');
     const ph = phone(m.contact.phone_number);
-    const u = await one('update users set telegram_id=$2 where phone=$1 and active returning *', [ph, m.chat.id]);
+    // Kirish kodi alohida botdan ketsa, mijozlar boti hisoblarga tegmaydi
+    const u = c.shared || !relay() ? await one('update users set telegram_id=$2 where phone=$1 and active returning *', [ph, m.chat.id]) : null;
     if (c.shared) { // umumiy bot: faqat kirish. Lid va suhbatga tegmaymiz
       if (!u) return say(c, chat, 'Bu raqam nuvi’da roʻyxatda yoʻq. Menejeringizga yozing.', { reply_markup: { remove_keyboard: true } });
       return telegram(c.token, 'sendMessage', { chat_id: chat, text: `Kirish kodi: ${await issueCode(u.phone)}\n10 daqiqa ishlaydi. Hech kimga bermang.`, reply_markup: { remove_keyboard: true } });
     }
     const ch = await one(`select lead_id from lead_channels where channel='tg' and external_id=$1`, [chat]);
+    if (ch && await bots.running(ch.lead_id)) { await bots.onMessage(ch.lead_id, { sent: ph }); if (u) await sendCode(c, u); return; }
     if (ch) await setPhone(ch.lead_id, ph).catch(e => console.error('setPhone', e.message));
     else if (!u || u.role === 'student') {
       const l = await one('select id from leads where phone=$1', [ph]);
@@ -46,11 +49,12 @@ async function onTelegram(c, m) {
     if (u) await sendCode(c, u);
     return;
   }
-  if (/^\/start kirish/.test(m.text || '')) return say(c, chat, 'Kirish kodi uchun raqamingizni yuboring.', { reply_markup: { keyboard: [[{ text: 'Raqamni yuborish', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true } });
+  if ((c.shared || !relay()) && /^\/start kirish/.test(m.text || '')) return say(c, chat, 'Kirish kodi uchun raqamingizni yuboring.', { reply_markup: { keyboard: [[{ text: 'Raqamni yuborish', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true } });
   const body = /^\/start/.test(m.text || '') ? 'Botni ochdi' : m.text || m.caption || (m.voice || m.audio ? '[Ovozli xabar]' : m.photo ? '[Rasm]' : m.video || m.video_note ? '[Video]' : '[Fayl]');
   const r = await inbound({ channel: 'tg', external_id: chat, name, body, message_id: `${chat}:${m.message_id}` });
   const d = m.photo?.at(-1) || m.document || m.voice || m.audio || m.video || m.video_note;
   if (r && d) await attach(r.message, async () => ({ name: d.file_name || (m.photo ? 'rasm.jpg' : m.voice ? 'ovoz.ogg' : m.video || m.video_note ? 'video.mp4' : m.audio ? 'audio.mp3' : 'fayl'), mime: d.mime_type, size: d.file_size, url: await telegramFile(c.token, d.file_id) }));
+  if (r?.held && await bots.onMessage(r.id, { text: body, fresh: r.fresh })) return;
   if (r?.fresh) await say(c, chat, 'Assalomu alaykum. Savolingizni yozing, menejerimiz javob beradi.');
 }
 
@@ -77,13 +81,14 @@ hooks.post('/hooks/instagram', raw, async (req, res) => {
     const at = (m.message.attachments || []).filter(a => ['image', 'audio', 'video', 'file'].includes(a.type) && (/^https:\/\//.test(a.payload?.url || '') || process.env.INSTAGRAM_API));
     const r = await inbound({ channel: 'ig', external_id: id, name: p.name || p.username || 'Instagram mijozi', body: m.message.text || ({ image: '[Rasm]', audio: '[Ovozli xabar]', video: '[Video]' })[at[0]?.type] || '[Fayl]', message_id: m.message.mid });
     if (r) for (const a of at.slice(0, 10)) await attach(r.message, async () => ({ name: { image: 'rasm.jpg', audio: 'ovoz.m4a', video: 'video.mp4' }[a.type] || 'fayl', url: a.payload.url }));
+    if (r?.held) await bots.onMessage(r.id, { text: m.message.text || '', fresh: r.fresh });
   }
   res.sendStatus(200);
 });
 const IG = () => process.env.INSTAGRAM_API || 'https://graph.instagram.com/v21.0';
 
 /** Mijozga javob: u yozgan kanalda. */
-export async function sendToLead(actor, lead, body, file_id = null) {
+export async function sendToLead(actor, lead, body, file_id = null, ask = null) {
   const file = file_id ? await files.mine(actor, file_id) : null, img = file?.mime.startsWith('image/');
   body = file ? str(body) : need(str(body), 'Xabar yozing');
   const ch = await one(`select * from lead_channels where lead_id=$1 and channel in ('tg','ig','email') order by (select max(id) from messages m where m.lead_id=$1 and m.channel=lead_channels.channel) desc nulls last limit 1`, [lead.id]);
@@ -95,19 +100,20 @@ export async function sendToLead(actor, lead, body, file_id = null) {
     if (ch.channel === 'tg') {
       let r;
       if (file) { const d = new FormData(), k = img && file.mime !== 'image/gif' && file.size < 1e7 ? 'photo' : 'document'; d.append('chat_id', ch.external_id); if (body && body.length <= 1000) d.append('caption', body); d.append(k, new Blob([await fsp.readFile(files.disk(file))], { type: file.mime }), file.name); r = await telegram(c.token, k === 'photo' ? 'sendPhoto' : 'sendDocument', d); }
-      if (!file || body.length > 1000) r = await say(c, ch.external_id, body);
+      if (!file || body.length > 1000) r = await say(c, ch.external_id, body, ask ? { reply_markup: ask.contact ? { keyboard: [[{ text: 'Raqamni yuborish', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true } : ask.keys.length ? { keyboard: ask.keys.map(t => [{ text: t }]), resize_keyboard: true, one_time_keyboard: true } : { remove_keyboard: true } } : {});
       ext = `${ch.external_id}:${r.result.message_id}`;
     } else if (ch.channel === 'email') ext = await sendMail(c, ch.external_id, body, lead, file && { filename: file.name, path: files.disk(file), contentType: file.mime });
     else if (file) {
       const ig = message => http(`${IG()}/me/messages`, { json: { recipient: { id: ch.external_id }, message }, headers: { authorization: 'Bearer ' + c.token }, timeout: 30000 });
       ext = (await ig({ attachment: { type: 'image', payload: { url: files.publicUrl(file) } } })).message_id; if (body) await ig({ text: body });
     }
-    else ext = (await http(`${IG()}/me/messages`, { json: { recipient: { id: ch.external_id }, message: { text: body } }, headers: { authorization: 'Bearer ' + c.token } })).message_id;
+    else ext = (await http(`${IG()}/me/messages`, { json: { recipient: { id: ch.external_id }, message: { text: body, ...(ask?.keys.length ? { quick_replies: ask.keys.map(t => ({ content_type: 'text', title: t, payload: t })) } : {}) } }, headers: { authorization: 'Bearer ' + c.token } })).message_id;
     await markOk(ch.channel);
   } catch (e) { await markBad(ch.channel, e); throw new Err(ch.channel === 'email' ? 'Email yuborilmadi. Pochta sozlamasini tekshiring.' : ch.channel === 'ig' ? 'Instagram xabarni qabul qilmadi. Mijoz 24 soatdan beri yozmagan boʻlishi mumkin.' : 'Telegram xabarni qabul qilmadi. Mijoz botni bloklagan boʻlishi mumkin.', 502); }
   await tx(async () => {
     const m = await one(`insert into messages(lead_id,channel,dir,body,external_id,author_id) values($1,$2,'out',$3,$4,$5) returning id`, [lead.id, ch.channel, body || files.label(file), ext, actor?.id ?? null]);
     if (file) await q('update files set message_id=$2 where id=$1', [file.id, m.id]);
+    if (actor) await bots.hush(lead.id);
     if (!actor) return; // avtomatik xabar odamning javobini almashtirmaydi
     await advance(lead.id);
     await q(`update leads set waiting_since=null, next_at=case when next_at is null or next_at<now() then now()+interval '1 day' else next_at end where id=$1`, [lead.id]);

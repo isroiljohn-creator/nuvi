@@ -1,7 +1,7 @@
 // Sotuvchi ishlari: vazifalar, tayyor javoblar, saqlangan filtrlar, ommaviy xabar, qayta savdo.
 import { q, one, tx } from './db.js';
 import { Err, need, str } from './util.js';
-import { audit, endOfDay, getLead, moveStage, sys } from './core.js';
+import { audit, endOfDay, getLead, leads, moveStage, sys, workTime } from './core.js';
 import { notify } from './bus.js';
 import { dayTime } from './events.js';
 
@@ -17,11 +17,17 @@ export async function addTask(actor, lead_id, { kind = 'call', body = '', due_at
   const l = await getLead(actor, lead_id), at = new Date(due_at);
   need(Object.hasOwn(KINDS, kind), 'Ish turini tanlang'); if (!due_at || isNaN(at)) throw new Err('Ish vaqtini tanlang');
   return tx(async () => {
-    const t = await one('insert into tasks(lead_id,user_id,kind,body,due_at,created_by) values($1,$2,$3,$4,$5,$6) returning id', [lead_id, mine && actor.role === 'founder' ? actor.id : null, kind, str(body, 500), at, actor.id]);
+    const t = await one('insert into tasks(lead_id,user_id,kind,body,due_at,created_by) values($1,$2,$3,$4,$5,$6) returning id', [lead_id, mine && leads(actor) ? actor.id : null, kind, str(body, 500), at, actor.id]);
     await sync(lead_id); await audit(actor, 'ish', `${l.name}: ${KINDS[kind]}`);
     if (!mine && l.owner_id && l.owner_id !== actor.id) await notify(l.owner_id, { kind: 'task', title: `Yangi ish: ${KINDS[kind]}, ${l.name}`, body: str(body, 500), link: 'lead-' + lead_id });
     return t;
   });
+}
+/** Avtomatika ochgan ish: ish vaqtiga tushadi, lidning sotuvchisiga boradi. */
+export async function autoTask(l, { kind, body, minutes }, now = Date.now()) {
+  await tx(async () => { await q('insert into tasks(lead_id,kind,body,due_at) values($1,$2,$3,$4)', [l.id, kind, body, workTime(now + minutes * 6e4)]); await sync(l.id); });
+  const { owner_id } = await one('select owner_id from leads where id=$1', [l.id]);
+  await notify(owner_id, { kind: 'task', title: `Yangi ish: ${KINDS[kind]}, ${l.name}`, body, link: 'lead-' + l.id });
 }
 const task = async (actor, id) => need(await one(`${TASK} where t.id=$1 and ($2::int is null or l.owner_id=$2) and t.done_at is null`, [id, own(actor)]), 'Ish topilmadi yoki bajarilgan', 404);
 export async function doneTask(actor, id, result) {

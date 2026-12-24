@@ -146,6 +146,15 @@ create table views(id serial primary key, user_id int not null references users 
 create table broadcasts(id serial primary key, body text not null, user_id int references users on delete set null, created_at timestamptz not null default now());
 create table broadcast_items(broadcast_id int not null references broadcasts on delete cascade, lead_id int not null references leads on delete cascade, status text not null default 'wait' check(status in ('wait','ok','error')), error text, primary key(broadcast_id,lead_id));
 create index broadcast_wait on broadcast_items(broadcast_id,lead_id) where status='wait';
+`,`
+alter table users drop constraint users_role_check;
+alter table users add constraint users_role_check check(role in ('founder','head','seller','curator','student'));
+create table bots(id serial primary key, name text not null, start text not null default 'new' check(start in ('new','word')), word text not null default '', active boolean not null default true, nodes jsonb not null, created_at timestamptz not null default now());
+create table bot_runs(id bigserial primary key, bot_id int not null references bots on delete cascade, lead_id int not null references leads on delete cascade, node text not null, answers jsonb not null default '[]', miss int not null default 0, status text not null default 'on' check(status in ('on','done','left','stop','error')), created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+create unique index bot_runs_on on bot_runs(lead_id) where status='on'; create index bot_runs_bot on bot_runs(bot_id);
+create table doc_templates(id serial primary key, title text not null, body text not null);
+create table docs(id serial primary key, lead_id int not null references leads on delete cascade, template_id int references doc_templates on delete set null, year int not null, n int not null, title text not null, body text not null, data jsonb not null, token text not null unique, created_by int references users on delete set null, created_at timestamptz not null default now(), unique(year,n));
+create index docs_lead on docs(lead_id);
 `];
 
 export async function migrate() {

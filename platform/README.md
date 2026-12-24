@@ -35,6 +35,9 @@ Kirgach, Sozlamalar → Ulanishlar boʻlimidan Telegram botni ulang. Keyingi kod
 - `server/work.js`: sotuvchi ishlari, tayyor javoblar, filtrlar, ommaviy xabar, qayta savdo.
 - `server/hooks.js`: Telegram, Instagram, sayt formasi, OnlinePBX, Payme, Click.
 - `server/events.js`: avtomatik xabarlar va webhooklar.
+- `server/bots.js`: savolli bot (Telegram, Instagram). Suhbat holati `bot_runs` da.
+- `server/docs.js`: shartnoma va hisob shablonlari, `/hujjat/:token` sahifasi.
+- Rollar: `founder`, `head` (sotuv rahbari: hamma lid, toʻlov, hisobot; sozlama yoʻq), `seller`, `curator`, `student`.
 - `server/mcp.js`: Claude va ChatGPT uchun MCP (OAuth). Manzil: `PUBLIC_URL/mcp`.
 - `public/`: interfeys. `guruh.js` Academy, `ish.js` CRM qoʻshimchalari.
 

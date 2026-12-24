@@ -245,9 +245,9 @@ export async function addFile(user, id, file_id) {
 export const dropFile = fid => q(`update files set lesson_id=null, created_at=now() where id::text=$1 and lesson_id is not null`, [String(fid)]);
 
 /* ---------- Jamoa ---------- */
-export const team = () => q(`select id,name,phone,role,ext,active from users where role<>'student' and active order by array_position(array['founder','seller','curator'],role),name`);
+export const team = () => q(`select id,name,phone,role,ext,active from users where role<>'student' and active order by array_position(array['founder','head','seller','curator'],role),name`);
 export async function saveMember(actor, { id, name, phone: p, role, ext, active = true }) {
-  if (!['founder', 'seller', 'curator'].includes(role)) throw new Err('Rolni tanlang');
+  if (!['founder', 'head', 'seller', 'curator'].includes(role)) throw new Err('Rolni tanlang');
   name = need(str(name, 120), 'Ismni yozing'); p = phone(p); ext = str(ext, 20) || null;
   return tx(async () => {
     if (id) {
